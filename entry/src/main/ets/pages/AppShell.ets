@@ -124,6 +124,7 @@ const PROJECT_HOME_URI: string = 'https://github.com/zhuoyi233/zhihu-plus-plus-H
 const BLOCKING_RULES_TOP_BAR_ID: string = 'blocking_rules';
 const BLOCKED_FEED_HISTORY_TOP_BAR_ID: string = 'blocked_feed_history';
 const PEOPLE_DETAIL_TOP_BAR_ID: string = 'people_detail';
+const COLLECTION_CONTENT_TOP_BAR_ID: string = 'collection_content';
 const WRITE_ANSWER_TOP_BAR_ID: string = 'write_answer';
 const WRITE_PIN_TOP_BAR_ID: string = 'write_pin';
 
@@ -1108,7 +1109,18 @@ export struct AppShell {
           }
         );
       }
-      .titleBar({ style: getImmersiveTitleBarStyle(this.immersiveMaterialMode(), this.immersiveMaterialSupportState()), avoidLayoutSafeArea: true, content: { title: { mainTitle: '收藏夹内容' }, divider: { showType: DividerShowType.OFF } } })
+      .titleBar({
+        style: getImmersiveTitleBarStyle(this.immersiveMaterialMode(), this.immersiveMaterialSupportState()),
+        avoidLayoutSafeArea: true,
+        content: {
+          title: {
+            mainTitle: this.registeredTitle(COLLECTION_CONTENT_TOP_BAR_ID, '收藏夹内容'),
+            mainTitleId: 'collection_content_title'
+          },
+          menu: this.registeredTitleMenu(COLLECTION_CONTENT_TOP_BAR_ID, '收藏夹更多操作'),
+          divider: { showType: DividerShowType.OFF }
+        }
+      })
       .bindToScrollable(this.destinationScrollerBinding(destination.name, destination.id))
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
