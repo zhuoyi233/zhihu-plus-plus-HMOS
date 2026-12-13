@@ -123,3 +123,11 @@ export * from './src/main/ets/emoji/EmojiStore';
 export * from './src/main/ets/preferences/ThemeColors';
 
 export * from './src/main/ets/repository/FeedTopicResolver';
+export * from './src/main/ets/export/ArticleExportModels';
+export * from './src/main/ets/export/ArticleExportFileNames';
+export * from './src/main/ets/export/ArticleExportHtmlTree';
+export * from './src/main/ets/export/ArticleExportSanitizer';
+export * from './src/main/ets/export/ArticleExportTemplate';
+export * from './src/main/ets/export/ArticleExportMarkdown';
+export * from './src/main/ets/export/ArticleExportImages';
+export * from './src/main/ets/export/CollectionExportRunner';

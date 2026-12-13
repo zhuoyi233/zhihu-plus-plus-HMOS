@@ -2,6 +2,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AbilityConstant, abilityAccessCtrl, Configuration, ConfigurationConstant, Permissions,
   PermissionRequestResult, UIAbility, Want } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
 import { BusinessError, pasteboard } from '@kit.BasicServicesKit';
 import { resourceManager } from '@kit.LocalizationKit';
 import { AppSessionOwner, AppThemeMode, closeAppDatabase, ContentDraftStore, DEFAULT_THEME_COLOR,
@@ -46,6 +47,12 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     this.lifecycleGeneration = this.lifecycleGuard.next();
     setAbilityContext(this.context);
+    try {
+      // 须在应用内任意 Web 组件初始化前开启，供导出长图调用 webPageSnapshot。
+      webview.WebviewController.enableWholeWebPageDrawing();
+    } catch (_error) {
+      // 某些无 Web 能力环境可安全忽略
+    }
     this.lastObservedIsDark = this.readSystemIsDark();
     AppLogger.info(AppLogEvent.ABILITY_CREATED);
     this.sessionOwner = getAppSessionOwner(this.context);
