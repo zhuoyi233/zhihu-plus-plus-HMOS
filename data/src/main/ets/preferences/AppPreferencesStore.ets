@@ -36,6 +36,16 @@ import {
   SpeechPreferences
 } from './SpeechPreferences';
 import {
+  decodeReadingFields,
+  defaultReadingPreferences,
+  encodeReadingFields,
+  normalizeReadingPreferences,
+  ReadingPreferences,
+  ReadingPublishedTimeMode,
+  ReadingRelativeTimePrecision
+} from './ReadingPreferences';
+import { CommentSortOrder } from '../domain/CommentModels';
+import {
   decodeImmersiveMaterialMode,
   decodeImmersiveMaterialModeText,
   DEFAULT_IMMERSIVE_MATERIAL_MODE,
@@ -87,6 +97,15 @@ const SPEECH_PITCH_KEY = 'readingSpeechPitch';
 const SPEECH_PERSON_KEY = 'readingSpeechPerson';
 const SPEECH_LANGUAGE_KEY = 'readingSpeechLanguage';
 const SPEECH_STYLE_KEY = 'readingSpeechStyle';
+const READING_QUEUE_LIMIT_KEY = 'readingQueueLimit';
+const READING_TRANSITION_TEXT_KEY = 'readingTransitionText';
+const READING_FIELD_ORDER_KEY = 'readingFieldOrder';
+const READING_ENABLED_FIELDS_KEY = 'readingEnabledFields';
+const READING_PUBLISHED_TIME_MODE_KEY = 'readingPublishedTimeMode';
+const READING_RELATIVE_TIME_PRECISION_KEY = 'readingRelativeTimePrecision';
+const READING_COMMENT_COUNT_KEY = 'readingCommentCount';
+const READING_COMMENT_ORDER_KEY = 'readingCommentOrder';
+const READING_COMMENT_AUTHOR_KEY = 'readingCommentAuthor';
 // 沉浸光感挡位：独立键保存（不入 AppearancePreferences 整包），避免其他外观设置
 // 写回时用默认值意外覆盖本偏好。
 const IMMERSIVE_MATERIAL_LEVEL_KEY = 'immersiveMaterialLevel';
@@ -786,6 +805,69 @@ export class AppPreferencesStore implements BlockingPreferencesGateway, Notifica
     } catch (error) {
       const detail = error instanceof Error ? error : undefined;
       throw new Error(appPreferencesFailureMessage('Speech preferences save', detail));
+    }
+  }
+
+  async loadReadingPreferences(): Promise<ReadingPreferences> {
+    await this.saveQueue;
+    try {
+      const defaults = defaultReadingPreferences();
+      const store = await preferences.getPreferences(this.context, PREFERENCES_NAME);
+      const queueLimit = await store.get(READING_QUEUE_LIMIT_KEY, defaults.queueLimit);
+      const transitionText = await store.get(READING_TRANSITION_TEXT_KEY, defaults.transitionText);
+      const fieldOrder = await store.get(READING_FIELD_ORDER_KEY, encodeReadingFields(defaults.fieldOrder));
+      const enabledFields = await store.get(READING_ENABLED_FIELDS_KEY, encodeReadingFields(defaults.enabledFields));
+      const timeMode = await store.get(READING_PUBLISHED_TIME_MODE_KEY, defaults.publishedTimeMode);
+      const precision = await store.get(READING_RELATIVE_TIME_PRECISION_KEY, defaults.relativeTimePrecision);
+      const commentCount = await store.get(READING_COMMENT_COUNT_KEY, defaults.commentCount);
+      const commentOrder = await store.get(READING_COMMENT_ORDER_KEY, defaults.commentOrder);
+      const commentAuthor = await store.get(READING_COMMENT_AUTHOR_KEY, defaults.readCommentAuthor);
+      return normalizeReadingPreferences({
+        queueLimit: typeof queueLimit === 'number' ? queueLimit : defaults.queueLimit,
+        transitionText: typeof transitionText === 'string' ? transitionText : defaults.transitionText,
+        fieldOrder: typeof fieldOrder === 'string' ? decodeReadingFields(fieldOrder) : defaults.fieldOrder,
+        enabledFields: typeof enabledFields === 'string' ? decodeReadingFields(enabledFields) : defaults.enabledFields,
+        publishedTimeMode: timeMode === ReadingPublishedTimeMode.RELATIVE ? ReadingPublishedTimeMode.RELATIVE :
+          ReadingPublishedTimeMode.ABSOLUTE,
+        relativeTimePrecision: precision === ReadingRelativeTimePrecision.HOUR ? ReadingRelativeTimePrecision.HOUR :
+          (precision === ReadingRelativeTimePrecision.DAY ? ReadingRelativeTimePrecision.DAY :
+            ReadingRelativeTimePrecision.SECOND),
+        commentCount: typeof commentCount === 'number' ? commentCount : defaults.commentCount,
+        commentOrder: commentOrder === CommentSortOrder.TIME ? CommentSortOrder.TIME : CommentSortOrder.SCORE,
+        readCommentAuthor: typeof commentAuthor === 'boolean' ? commentAuthor : defaults.readCommentAuthor
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error : undefined;
+      throw new Error(appPreferencesFailureMessage('Reading preferences load', detail));
+    }
+  }
+
+  saveReadingPreferences(value: ReadingPreferences): Promise<void> {
+    const normalized = normalizeReadingPreferences(value);
+    const operation = this.saveQueue.then(
+      (): Promise<void> => this.writeReadingPreferences(normalized),
+      (): Promise<void> => this.writeReadingPreferences(normalized)
+    );
+    this.saveQueue = operation.then((): void => {}, (): void => {});
+    return operation;
+  }
+
+  private async writeReadingPreferences(value: ReadingPreferences): Promise<void> {
+    try {
+      const store = await preferences.getPreferences(this.context, PREFERENCES_NAME);
+      await store.put(READING_QUEUE_LIMIT_KEY, value.queueLimit);
+      await store.put(READING_TRANSITION_TEXT_KEY, value.transitionText);
+      await store.put(READING_FIELD_ORDER_KEY, encodeReadingFields(value.fieldOrder));
+      await store.put(READING_ENABLED_FIELDS_KEY, encodeReadingFields(value.enabledFields));
+      await store.put(READING_PUBLISHED_TIME_MODE_KEY, value.publishedTimeMode);
+      await store.put(READING_RELATIVE_TIME_PRECISION_KEY, value.relativeTimePrecision);
+      await store.put(READING_COMMENT_COUNT_KEY, value.commentCount);
+      await store.put(READING_COMMENT_ORDER_KEY, value.commentOrder);
+      await store.put(READING_COMMENT_AUTHOR_KEY, value.readCommentAuthor);
+      await store.flush();
+    } catch (error) {
+      const detail = error instanceof Error ? error : undefined;
+      throw new Error(appPreferencesFailureMessage('Reading preferences save', detail));
     }
   }
 

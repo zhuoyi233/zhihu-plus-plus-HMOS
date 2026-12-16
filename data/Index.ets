@@ -100,6 +100,7 @@ export * from './src/main/ets/preferences/ImmersiveMaterialPreferences';
 export * from './src/main/ets/preferences/RecommendationFilterPreferences';
 export * from './src/main/ets/preferences/DailyStoryReaderPreferences';
 export * from './src/main/ets/preferences/SpeechPreferences';
+export * from './src/main/ets/preferences/ReadingPreferences';
 export * from './src/main/ets/data/AppDatabase';
 export * from './src/main/ets/data/OpenedContentStore';
 export * from './src/main/ets/data/RemoteReadStore';

@@ -26,6 +26,8 @@ import {
   StartupPhaseStatus,
   StartupTask
 } from 'core';
+import { shutdownReadingRuntime } from '../pages/ReadingPlayerRuntime';
+import { WindowManager } from '@kit.SpeechKit';
 
 export default class EntryAbility extends UIAbility {
   private windowGeneration: number = 0;
@@ -153,6 +155,8 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    // 系统朗读控件（TextReader）的面板与悬浮小窗挂在主窗口上，须在 init 之前登记。
+    WindowManager.setWindowStage(windowStage);
     AppStorage.setOrCreate('systemFontSizeScale', this.context.config.fontSizeScale ?? 1);
     const mainWindow = windowStage.getMainWindowSync();
     this.releaseWindow();
@@ -221,6 +225,7 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     this.lifecycleGuard.invalidate();
+    shutdownReadingRuntime();
     this.releaseWindow();
     setStatusBarHidden(false);
     clearAbilityContext();

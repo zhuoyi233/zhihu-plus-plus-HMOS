@@ -41,6 +41,7 @@ import {
   ReadHistoryPhase,
   ReadHistoryViewState
 } from './ReadHistoryState';
+import { readingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 通栏 section（登录横幅/加载圈/到底提示）的段间距：维持本页面既有 10vp 口径。 */
 const CHROME_SECTION_GAP_VP: number = 10;
@@ -439,7 +440,12 @@ export struct ReadHistoryPage {
       showThumbnail: this.showFeedThumbnail,
       cardTestId: `read_history_card_${item.contentKey}`,
       footerTestId: `read_history_footer_${item.contentKey}`,
-      onOpen: (): void => this.onOpen({ kind: item.kind, id: item.id }),
+      onOpen: (): void => {
+        recordReadingSourceOpen('history:online', this.viewState.items.map((entry: ReadHistoryItem) =>
+          readingQueueItem(entry.kind, entry.id, entry.title, entry.authorName)),
+          readingQueueItem(item.kind, item.id, item.title, item.authorName));
+        this.onOpen({ kind: item.kind, id: item.id });
+      },
       moreSlot: (): void => {
         this.historyMenuButton(item)
       }

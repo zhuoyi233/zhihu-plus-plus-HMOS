@@ -80,6 +80,13 @@ import { DraggableRefreshButton } from './components/DraggableRefreshButton';
 import { topLevelScrollRegistry } from './TopLevelScrollRegistry';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
 import { Want } from '@kit.AbilityKit';
+import {
+  channelReadingItem,
+  loadNextPageForReading,
+  ReadingQueueItem,
+  ReadingSourceLoader,
+  recordReadingSourceOpen
+} from './ReadingQueue';
 
 /** 下拉头回弹/收起后的静默窗口（ms）：期间再往下滑不触发刷新。 */
 const REFRESH_SETTLE_QUIET_MS: number = 500;
@@ -613,9 +620,34 @@ export struct ChannelFeedPage {
     .onClick(() => {
       const destination = channelFeedDestination(item);
       if (destination !== undefined) {
+        recordReadingSourceOpen(`channel:${this.source}`,
+          this.items.map((entry: ChannelFeedItem) => channelReadingItem(entry)), channelReadingItem(item),
+          this.readingSourceLoader());
         this.navigate(destination);
       }
     })
+  }
+
+  /** 关注页（推荐/动态）读到底时续载下一页；热榜、日报等固定列表不续载。 */
+  private readingSourceLoader(): ReadingSourceLoader | undefined {
+    if (this.source !== ChannelFeedSource.FOLLOWING && this.source !== ChannelFeedSource.FOLLOWING_RECOMMEND) {
+      return undefined;
+    }
+    return async (): Promise<Array<ReadingQueueItem>> => {
+      const controller = this.controller;
+      if (controller !== undefined) {
+        await loadNextPageForReading((): boolean => controller.snapshot().loadingMore,
+          (): Promise<void> => controller.loadMore());
+      }
+      const items: Array<ReadingQueueItem> = [];
+      (controller?.snapshot().items ?? this.items).forEach((entry: ChannelFeedItem): void => {
+        const item = channelReadingItem(entry);
+        if (item !== undefined) {
+          items.push(item);
+        }
+      });
+      return items;
+    };
   }
 
   @Builder
