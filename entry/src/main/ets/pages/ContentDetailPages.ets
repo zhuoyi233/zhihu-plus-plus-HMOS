@@ -369,7 +369,7 @@ struct ContentDetailPage {
   /** AppShell Back 拦截发出的"先退沉浸式"信号（跨页面信号必须走 AppStorage 广播）。 */
   @StorageProp('detailImmersiveExitTick') @Watch('onImmersiveExitSignal') private immersiveExitTick: number = 0;
   /** 状态栏高度（vp，EntryAbility 广播）：沉浸式隐藏顶栏后正文的顶部留空。 */
-  @StorageProp('statusBarHeight') @Watch('syncAnswerTitle') private statusBarHeightVp: number = 0;
+  @StorageProp('statusBarHeightVp') @Watch('syncAnswerTitle') private statusBarHeightVp: number = 0;
   /** 底部导航条（安全区）高度（vp）：整页级"下一答"预览卡的底部留白基准（对齐上游 systemBars 底边距）。 */
   @StorageProp('bottomRectHeight') private bottomRectHeightVp: number = 0;
   /** 设备支持沉浸材质：玻璃胶囊走 HDS 画布，否则回落组件模糊。 */

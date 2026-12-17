@@ -194,8 +194,9 @@ export default class EntryAbility extends UIAbility {
     const changed = (data: window.AvoidAreaOptions): void => {
       if (generation !== this.windowGeneration) { return; }
       if (data.type === window.AvoidAreaType.TYPE_SYSTEM ||
+        data.type === window.AvoidAreaType.TYPE_CUTOUT ||
         data.type === window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR) {
-        this.publishAvoidArea(data.type, data.area);
+        this.publishAvoidAreas(mainWindow);
       }
     };
     try {
@@ -265,11 +266,7 @@ export default class EntryAbility extends UIAbility {
           navigationBarColor: '#00000000'
         }).catch((_error: Error): void => {
         });
-        const statusArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
-        const density = display.getDefaultDisplaySync().densityPixels;
-        if (density > 0) {
-          AppStorage.setOrCreate('statusBarHeightVp', statusArea.topRect.height / density);
-        }
+        this.publishAvoidAreas(mainWindow);
       } catch (_error) {
       }
       this.startup?.runDeferred();
@@ -349,23 +346,18 @@ export default class EntryAbility extends UIAbility {
   private publishAvoidAreas(mainWindow: window.Window): void {
     if (mainWindow !== this.currentWindow) { return; }
     try {
-      this.publishAvoidArea(window.AvoidAreaType.TYPE_SYSTEM,
-        mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM));
-      this.publishAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
-        mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR));
-    } catch (_error) { this.logWindowListenerFailure('getWindowAvoidArea'); }
-  }
-
-  private publishAvoidArea(type: window.AvoidAreaType, area: window.AvoidArea): void {
-    const density = display.getDefaultDisplaySync().densityPixels;
-    const safeDensity = density > 0 ? density : 1;
-    if (type === window.AvoidAreaType.TYPE_SYSTEM) {
-      const top = area.topRect.height / safeDensity;
+      const density = display.getDefaultDisplaySync().densityPixels;
+      const safeDensity = density > 0 ? density : 1;
+      const systemArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const cutoutArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_CUTOUT);
+      const navArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR);
+      const systemTopPx = systemArea.topRect.height > 0 ? systemArea.topRect.top + systemArea.topRect.height : 0;
+      const cutoutTopPx = cutoutArea.topRect.height > 0 ? cutoutArea.topRect.top + cutoutArea.topRect.height : 0;
+      const top = Math.max(systemTopPx, cutoutTopPx) / safeDensity;
       AppStorage.setOrCreate('statusBarHeight', top);
       AppStorage.setOrCreate('statusBarHeightVp', top);
       AppStorage.setOrCreate('topRectHeight', top);
-      return;
-    }
-    AppStorage.setOrCreate('bottomRectHeight', area.bottomRect.height / safeDensity);
+      AppStorage.setOrCreate('bottomRectHeight', navArea.bottomRect.height / safeDensity);
+    } catch (_error) { this.logWindowListenerFailure('getWindowAvoidArea'); }
   }
 }

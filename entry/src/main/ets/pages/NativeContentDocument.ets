@@ -1110,9 +1110,10 @@ export struct NativeContentDocument {
               .alignItems(this.bodyMaxWidthVp > 0 ? HorizontalAlign.Center : HorizontalAlign.Start)
           }
           .width('100%')
-          // 段间距由 sections 的 rowsGap 承担（等价原列表 space），这里仅补足信息头与
-          // 正文之间的留白；大段间距偏好不被压缩。
-          .padding({ top: this.topInsetVp, bottom: this.readingLayout ? Math.max(0, 24 - this.blockSpacing()) : 0 })
+          // 段间距由 sections 的 rowsGap 承担（等价原列表 space），这里把首屏呼吸留白（16vp）
+          // 与顶栏让位一起放进首个条目而非 WaterFlow 自身 top padding，避免大圆角/沉浸顶栏下
+          // 滚动正文在视口顶端被提前裁切。
+          .padding({ top: this.topInsetVp + 16, bottom: this.readingLayout ? Math.max(0, 24 - this.blockSpacing()) : 0 })
           .onAreaChange((_oldArea: Area, newArea: Area): void => {
             this.reportChromeHeight('header', newArea);
             this.headerHasLayout = Number(newArea.width) > 0 && Number(newArea.height) > 0;
@@ -1218,8 +1219,7 @@ export struct NativeContentDocument {
         .scrollBar(BarState.Off)
         .padding({
           left: this.documentHorizontalPaddingVp(),
-          right: this.documentHorizontalPaddingVp(),
-          top: 16
+          right: this.documentHorizontalPaddingVp()
         })
         // 末尾避让随正文滚动，避免底部 padding 压缩视口、在悬浮操作栏下方形成固定留白。
         .contentEndOffset(this.bottomInsetVp)
