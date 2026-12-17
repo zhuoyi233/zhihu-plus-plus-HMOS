@@ -226,7 +226,7 @@ export const ANSWER_SWITCH_STYLE_DESCRIPTION: string =
   '上下/左右切换回答时的整页过渡：位移跟手 / 淡入淡出 / 新页盖上并轻微缩放';
 
 export const HOME_SEARCH_BAR_DESCRIPTION: string =
-  '蓝细边白底对齐知乎官方首页；玻璃胶囊跟随顶部沉浸材质；深蓝实底为纯色条';
+  '描边和实底跟随主题色，玻璃胶囊使用顶部沉浸材质';
 
 // ---- 正文滚动手感 ----
 
@@ -320,9 +320,9 @@ const HOME_SEARCH_BAR_STYLES: Array<HomeSearchBarStyle> = [
 
 function homeSearchBarStyleText(style: HomeSearchBarStyle): string {
   if (style === HomeSearchBarStyle.FILLED) {
-    return '深蓝实底';
+    return '主题色实底';
   }
-  return style === HomeSearchBarStyle.GLASS ? '玻璃胶囊' : '蓝细边白底';
+  return style === HomeSearchBarStyle.GLASS ? '玻璃胶囊' : '主题色描边';
 }
 
 export function homeSearchBarStyleOptions(): SelectOption[] {

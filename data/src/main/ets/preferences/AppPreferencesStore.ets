@@ -171,7 +171,7 @@ export enum ScrollFeelPreset {
   STEADY = 'steady'
 }
 
-/** 首页顶部搜索栏样式：outlined 蓝细边白底（默认）/ glass 沉浸胶囊 / filled 深蓝实底。 */
+/** 首页顶部搜索栏样式：outlined 主题色描边（默认）/ glass 玻璃胶囊 / filled 主题色实底。 */
 export enum HomeSearchBarStyle {
   OUTLINED = 'outlined',
   GLASS = 'glass',

@@ -3,8 +3,6 @@
 import { DEFAULT_THEME_COLOR, decodeHomeSearchBarStyle, HomeSearchBarStyle, onThemeColor } from 'data';
 import { TOP_BAR_GLASS_MATERIAL } from '../../common/style/TopBarGlass';
 import { TOP_BAR_SEARCH_PILL_HEIGHT_VP } from '../../common/style/TopBarMaterial';
-/** 知乎搜索框的品牌蓝：固定值，不跟随自定义主题色（对齐官方 App 的首页搜索栏）。 */
-export const ZHIHU_SEARCH_BAR_BLUE: string = '#056DE8';
 
 /** 搜索占位文案：三档样式共用，避免各自维护一份。 */
 export const HOME_SEARCH_BAR_PLACEHOLDER: string = '搜索内容';
@@ -13,8 +11,8 @@ export const HOME_SEARCH_BAR_PLACEHOLDER: string = '搜索内容';
  * 首页顶部搜索栏（一级页签的标题槽）。
  *
  * 三档皮肤（`homeSearchBarStyle`）：
- * - `outlined`（默认）：白底 + 1vp 品牌蓝细边 + 蓝色图标文字，知乎网页/官方 App 的搜索框观感；
- * - `filled`：品牌蓝实底白字；
+ * - `outlined`（默认）：主题色描边及图标文字，底色跟随深浅模式；
+ * - `filled`：主题色实底，图标文字随底色亮度切换；
  * - `glass`：沿用 #127 的沉浸光感胶囊（API 26 系统材质，低版本退回模糊兜底）。
  *
  * 轮廓恒为高度的一半圆角，三档只改表面，不改尺寸与位置，切换时不产生跳动。
@@ -22,6 +20,7 @@ export const HOME_SEARCH_BAR_PLACEHOLDER: string = '搜索内容';
 @Component
 export struct HomeSearchBar {
   @StorageProp('homeSearchBarStyle') private homeSearchBarStyle: string = HomeSearchBarStyle.OUTLINED;
+  @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   onAction: () => void = (): void => {
   };
 
@@ -39,22 +38,22 @@ export struct HomeSearchBar {
 
   private surfaceColor(): ResourceColor {
     if (this.style() === HomeSearchBarStyle.FILLED) {
-      return ZHIHU_SEARCH_BAR_BLUE;
+      return this.resolvedThemeColor;
     }
-    return this.isOutlined() ? Color.White : Color.Transparent;
+    return this.isOutlined() ? $r('app.color.card_background') : Color.Transparent;
   }
 
   private contentColor(): ResourceColor {
     if (this.style() === HomeSearchBarStyle.FILLED) {
-      return Color.White;
+      return onThemeColor(this.resolvedThemeColor);
     }
-    return this.isOutlined() ? ZHIHU_SEARCH_BAR_BLUE : $r('app.color.secondary_text');
+    return this.isOutlined() ? this.resolvedThemeColor : $r('app.color.secondary_text');
   }
 
   private strokeOptions(): BorderOptions {
     const radius: number = TOP_BAR_SEARCH_PILL_HEIGHT_VP / 2;
     return this.isOutlined()
-      ? { width: 1, color: ZHIHU_SEARCH_BAR_BLUE, radius: radius }
+      ? { width: 1, color: this.resolvedThemeColor, radius: radius }
       : { width: 0, color: Color.Transparent, radius: radius };
   }
 

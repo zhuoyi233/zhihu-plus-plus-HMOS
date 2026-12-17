@@ -1822,7 +1822,7 @@ export struct AppShell {
     .monopolizeEvents(false)
   }
 
-  /** 首页搜索胶囊：皮肤由 `homeSearchBarStyle` 决定（默认蓝细边白底），轮廓对三档一致。 */
+  /** 首页搜索胶囊：皮肤由 `homeSearchBarStyle` 决定（默认主题色描边），轮廓对三档一致。 */
   @Builder
   private homeSearchPillSlot() {
     HomeSearchBar({

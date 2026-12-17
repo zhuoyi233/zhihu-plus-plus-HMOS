@@ -529,8 +529,8 @@ export struct AppearanceSettingsPage {
               'appearance_search_history', (value: boolean): void => this.updateExperienceBoolean('showSearchHistory', value))
             Divider().color($r('app.color.divider_color'))
             this.selectSetting('首页搜索栏样式', HOME_SEARCH_BAR_DESCRIPTION,
-              homeSearchBarStyleLabel(this.homeSearchBarStyle), homeSearchBarStyleOptions(),
-              homeSearchBarStyleIndex(this.homeSearchBarStyle), 'appearance_home_search_bar',
+              (): string => homeSearchBarStyleLabel(this.homeSearchBarStyle), homeSearchBarStyleOptions(),
+              (): number => homeSearchBarStyleIndex(this.homeSearchBarStyle), 'appearance_home_search_bar',
               (index: number): void => this.updateExperienceString('homeSearchBarStyle', homeSearchBarStyleFromIndex(index)))
           }
           .width('100%')

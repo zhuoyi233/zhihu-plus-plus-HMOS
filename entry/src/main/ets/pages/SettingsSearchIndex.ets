@@ -748,7 +748,7 @@ const SETTINGS_SEARCH_ENTRIES: Array<SettingsSearchEntry> = [
     id: 'appearance_home_search_bar',
     title: '首页搜索栏样式',
     path: '外观与阅读体验 · 搜索',
-    keywords: '首页 搜索栏 样式 蓝色 实底 玻璃 胶囊',
+    keywords: '首页 搜索栏 样式 描边 实底 玻璃 胶囊',
     visibility: SettingsEntryVisibility.ALWAYS,
     targetKind: SettingsTargetKind.SETTING_ITEM,
     paneId: SettingsPaneId.APPEARANCE,

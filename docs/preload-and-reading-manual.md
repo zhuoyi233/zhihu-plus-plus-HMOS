@@ -88,16 +88,15 @@
 
 ---
 
-## 5. 首页搜索栏样式（默认蓝细边白底）
+## 5. 首页搜索栏样式
 
-**你的需求**：先要深蓝实底，**后续改**为「蓝色细边、白色内框」。
-
-**我的方法**：三档样式，默认 `outlined`。
+三档样式，默认「主题色描边」。
 
 - 新增 `entry/src/main/ets/pages/components/ReadingWidgets.ets`
-  - `outlined`：白底 + 1vp `#056DE8` 细边 + 蓝色图标文字（不使用玻璃材质）
-  - `filled`：`#056DE8` 实底白字；`glass`：沿用 #127 的沉浸光感胶囊
-  - 组件内部 `@StorageProp('homeSearchBarStyle')` 自取设置，三档只改表面、不改轮廓
+  - `outlined`（主题色描边）：1vp 细边、图标和文字跟随主题色，底色随深浅模式变化
+  - `filled`（主题色实底）：底色跟随主题色，图标和文字依照底色亮度切换深浅
+  - `glass`（玻璃胶囊）：沿用 #127 的沉浸光感胶囊
+  - 组件内部通过 `@StorageProp` 读取搜索栏样式和生效的主题色，三档共用同一轮廓
 - `entry/src/main/ets/pages/AppShell.ets`（改 4 行删 24 行）：`homeSearchPillSlot()` 改为一行 `HomeSearchBar`，删掉原 `homeSearchPillContent()`
 - 设置键：`homeSearchBarStyle`（outlined / glass / filled）
 
