@@ -13,7 +13,7 @@
  * 全屏媒体与覆盖层（视频、图片预览、扫码、风控）由页面自管工具栏，不在本表内。
  */
 import { LengthMetrics } from '@kit.ArkUI';
-import { BlurStrategy, hdsMaterial, ScrollEffectType, TitleBarStyleOptions } from '@kit.UIDesignKit';
+import { BlurStrategy, hdsMaterial, HdsTitleBarContentStyle, ScrollEffectType, TitleBarStyleOptions } from '@kit.UIDesignKit';
 import { ImmersiveMaterialMode } from 'data';
 import { HarmonyOSCapabilities } from '../platform/HarmonyOSCapabilities';
 import {
@@ -21,6 +21,22 @@ import {
   resolveImmersiveMaterialLevel
 } from './ImmersiveMaterialStyles';
 import { hdsMaterialLevelFor } from './HdsMaterialLevels';
+
+/** 统一顶栏文字与图标前景色：深浅色下均使用高对比度 primary_text，保证右上角菜单图标清晰可辨。 */
+function titleBarContentStyle(): HdsTitleBarContentStyle {
+  return {
+    titleStyle: {
+      mainTitleColor: $r('app.color.primary_text'),
+      subTitleColor: $r('app.color.secondary_text')
+    },
+    backIconStyle: { iconColor: $r('app.color.primary_text') },
+    subIconStyle: { iconColor: $r('app.color.primary_text') },
+    menuStyle: {
+      iconColor: $r('app.color.primary_text'),
+      textColor: $r('app.color.primary_text')
+    }
+  };
+}
 
 export function getImmersiveTitleBarStyle(materialMode: ImmersiveMaterialMode,
   materialSupport: ImmersiveMaterialSupportState): TitleBarStyleOptions {
@@ -43,30 +59,14 @@ export function getImmersiveTitleBarStyle(materialMode: ImmersiveMaterialMode,
         backgroundStyle: {
           backgroundColor: $r('sys.color.ohos_id_color_background_transparent')
         },
-        contentStyle: {
-          titleStyle: {
-            mainTitleColor: $r('app.color.primary_text'),
-            subTitleColor: $r('app.color.secondary_text')
-          },
-          backIconStyle: { iconColor: $r('app.color.primary_text') },
-          subIconStyle: { iconColor: $r('app.color.primary_text') },
-          menuStyle: { iconColor: $r('app.color.primary_text') }
-        }
+        contentStyle: titleBarContentStyle()
       },
       scrollEffectStyle: {
         backgroundStyle: {
           // 滚动态使用随深浅模式切换的半透明底，保留材质透光与标题可读性。
           backgroundColor: $r('app.color.immersive_title_background')
         },
-        contentStyle: {
-          titleStyle: {
-            mainTitleColor: $r('app.color.primary_text'),
-            subTitleColor: $r('app.color.secondary_text')
-          },
-          backIconStyle: { iconColor: $r('app.color.primary_text') },
-          subIconStyle: { iconColor: $r('app.color.primary_text') },
-          menuStyle: { iconColor: $r('app.color.primary_text') }
-        }
+        contentStyle: titleBarContentStyle()
       }
     };
     if (effectiveLevel === ImmersiveMaterialMode.ADAPTIVE) {
@@ -87,12 +87,14 @@ export function getImmersiveTitleBarStyle(materialMode: ImmersiveMaterialMode,
     originalStyle: {
       backgroundStyle: {
         backgroundColor: $r('sys.color.ohos_id_color_background_transparent')
-      }
+      },
+      contentStyle: titleBarContentStyle()
     },
     scrollEffectStyle: {
       backgroundStyle: {
         backgroundColor: $r('sys.color.ohos_id_color_navigation_background_blur')
-      }
+      },
+      contentStyle: titleBarContentStyle()
     }
   };
 }
@@ -113,15 +115,7 @@ export function getPersistentImmersiveTitleBarStyle(materialMode: ImmersiveMater
         backgroundStyle: {
           backgroundColor: $r('app.color.immersive_title_background')
         },
-        contentStyle: {
-          titleStyle: {
-            mainTitleColor: $r('app.color.primary_text'),
-            subTitleColor: $r('app.color.secondary_text')
-          },
-          backIconStyle: { iconColor: $r('app.color.primary_text') },
-          subIconStyle: { iconColor: $r('app.color.primary_text') },
-          menuStyle: { iconColor: $r('app.color.primary_text') }
-        }
+        contentStyle: titleBarContentStyle()
       },
       systemMaterialEffect: {
         materialType: hdsMaterial.MaterialType.ADAPTIVE,
@@ -144,12 +138,14 @@ export function getPersistentImmersiveTitleBarStyle(materialMode: ImmersiveMater
         // API 23 上 sys.color.ohos_id_color_navigation_background_blur 解析为透明，
         // 须用与 API 26 滚动态一致的具体半透明色（随深浅色切换）。
         backgroundColor: $r('app.color.immersive_title_background')
-      }
+      },
+      contentStyle: titleBarContentStyle()
     },
     scrollEffectStyle: {
       backgroundStyle: {
         backgroundColor: $r('app.color.immersive_title_background')
-      }
+      },
+      contentStyle: titleBarContentStyle()
     }
   };
 }
@@ -163,8 +159,14 @@ export function getContinuousAnswerTitleBarStyle(materialMode: ImmersiveMaterial
   return {
     blurStrategy: BlurStrategy.DISABLE,
     scrollEffectOpts: { enableScrollEffect: false, scrollEffectType: ScrollEffectType.COMMON_BLUR },
-    originalStyle: { backgroundStyle: { backgroundColor: Color.Transparent } },
-    scrollEffectStyle: { backgroundStyle: { backgroundColor: Color.Transparent } }
+    originalStyle: {
+      backgroundStyle: { backgroundColor: Color.Transparent },
+      contentStyle: titleBarContentStyle()
+    },
+    scrollEffectStyle: {
+      backgroundStyle: { backgroundColor: Color.Transparent },
+      contentStyle: titleBarContentStyle()
+    }
   };
 }
 
@@ -206,7 +208,8 @@ export function getRootChromeTitleBarStyle(materialMode: ImmersiveMaterialMode,
         backgroundStyle: {
           backgroundColor: $r('app.color.immersive_title_background'),
           maskExtraHeight: 0
-        }
+        },
+        contentStyle: titleBarContentStyle()
       },
       scrollEffectStyle: {
         backgroundStyle: {
@@ -214,7 +217,8 @@ export function getRootChromeTitleBarStyle(materialMode: ImmersiveMaterialMode,
           // 该底色只用于材质路径；API 23 兜底路径仍用 70% 的 root_chrome_background。
           backgroundColor: $r('app.color.root_chrome_glass_background'),
           maskExtraHeight: ROOT_CHROME_SCROLL_MASK_EXTRA_HEIGHT
-        }
+        },
+        contentStyle: titleBarContentStyle()
       }
     };
   }
@@ -230,13 +234,15 @@ export function getRootChromeTitleBarStyle(materialMode: ImmersiveMaterialMode,
       backgroundStyle: {
         backgroundColor: $r('app.color.root_chrome_background'),
         maskExtraHeight: 0
-      }
+      },
+      contentStyle: titleBarContentStyle()
     },
     scrollEffectStyle: {
       backgroundStyle: {
         backgroundColor: $r('app.color.root_chrome_background'),
         maskExtraHeight: ROOT_CHROME_SCROLL_MASK_EXTRA_HEIGHT
-      }
+      },
+      contentStyle: titleBarContentStyle()
     }
   };
 }
@@ -255,15 +261,7 @@ export function getChatTitleBarStyle(): TitleBarStyleOptions {
       },
       originalStyle: {
         backgroundStyle: { backgroundColor: $r('app.color.page_background') },
-        contentStyle: {
-          titleStyle: {
-            mainTitleColor: $r('app.color.primary_text'),
-            subTitleColor: $r('app.color.secondary_text')
-          },
-          backIconStyle: { iconColor: $r('app.color.primary_text') },
-          subIconStyle: { iconColor: $r('app.color.primary_text') },
-          menuStyle: { iconColor: $r('app.color.primary_text') }
-        }
+        contentStyle: titleBarContentStyle()
       }
     };
   }
@@ -276,10 +274,12 @@ export function getChatTitleBarStyle(): TitleBarStyleOptions {
       blurEffectiveEndOffset: LengthMetrics.vp(10)
     },
     originalStyle: {
-      backgroundStyle: { backgroundColor: $r('app.color.page_background') }
+      backgroundStyle: { backgroundColor: $r('app.color.page_background') },
+      contentStyle: titleBarContentStyle()
     },
     scrollEffectStyle: {
-      backgroundStyle: { backgroundColor: $r('app.color.page_background') }
+      backgroundStyle: { backgroundColor: $r('app.color.page_background') },
+      contentStyle: titleBarContentStyle()
     }
   };
 }

@@ -1664,7 +1664,12 @@ export struct AppShell {
   /** 原生 HDS 菜单负责测量操作宽度，标题不再手动预留返回键或空白动作区。 */
   private titleMenuItem(icon: Resource, id: string, label: string, action: () => void,
     enabled: boolean = true): HdsNavigationMenuItemOptions {
-    return { content: { icon: new SymbolGlyphModifier(icon), componentId: id, label: label,
+    // 显式指定 SymbolGlyphModifier 前景色为 primary_text，避免深色模式下沿用系统默认深色
+    // 导致顶栏右上角图标与深色背景/材质对比不足。
+    const glyph: SymbolGlyphModifier = new SymbolGlyphModifier(icon)
+      .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      .fontColor([$r('app.color.primary_text')]);
+    return { content: { icon: glyph, componentId: id, label: label,
       isEnabled: enabled, action: action } };
   }
 
