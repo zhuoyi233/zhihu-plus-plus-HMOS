@@ -4,6 +4,7 @@ import {
   onThemeColor,
   AppPreferencesStore,
   DEFAULT_THEME_COLOR,
+  FeedCardStyle,
   SEARCH_HISTORY_MAX_SIZE,
   FeedTargetKind,
   SearchEntity,
@@ -18,6 +19,7 @@ import {
   SearchTopicItem,
   SearchResultItem
 } from 'data';
+import { FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP } from './AppPageChrome';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
 import { SearchController, SearchPhase, SearchViewState } from './SearchState';
 import {
@@ -115,6 +117,7 @@ export struct SearchPage {
   @StorageProp('searchSubmitTick') @Watch('onSubmitTick') private submitTick: number = 0;
   @StorageProp('searchFilterTick') @Watch('onFilterTick') private filterTick: number = 0;
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
+  @StorageProp('feedCardStyle') private feedCardStyle: string = FeedCardStyle.DIVIDER;
   private controller?: SearchController;
   private lastSubmitTick: number = -1;
   private lastFilterTick: number = -1;
@@ -464,7 +467,7 @@ export struct SearchPage {
             this.topicRow(entity.topic);
           }
         }
-        .margin({ top: $r('app.float.spacing_medium') })
+        .margin({ top: this.usesCardSurface() ? $r('app.float.spacing_medium') : 0 })
       }, (entity: SearchEntity): string => entity.id)
 
       if (this.loadingMore || this.canLoadMore) {
@@ -547,6 +550,10 @@ export struct SearchPage {
     .width('100%')
   }
 
+  private usesCardSurface(): boolean {
+    return this.feedCardStyle === FeedCardStyle.CARD;
+  }
+
   @Builder
   private resultCard(item: SearchResultItem) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
@@ -584,9 +591,19 @@ export struct SearchPage {
     }
     .id(`search_result_${item.kind}_${item.contentId}`)
     .width('100%')
-    .padding($r('app.float.card_padding'))
-    .borderRadius($r('app.float.card_radius'))
-    .backgroundColor($r('app.color.surface_background'))
+    .padding({
+      left: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      right: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      top: $r('app.float.card_padding'),
+      bottom: $r('app.float.card_padding')
+    })
+    .borderRadius(this.usesCardSurface() ? $r('app.float.card_radius') : 0)
+    .backgroundColor(this.usesCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+    .border({
+      width: { bottom: !this.usesCardSurface() ? 1 : 0 },
+      color: $r('app.color.divider_color'),
+      radius: this.usesCardSurface() ? $r('app.float.card_radius') : 0
+    })
     .accessibilityText(`打开${searchKindLabel(item.kind)}：${stripEmphasis(item.title)}`)
     .onClick(() => this.navigate(searchResultDestination(item)))
   }
@@ -622,7 +639,19 @@ export struct SearchPage {
     }
     .id(`search_person_${item.id}`)
     .width('100%')
-    .padding({ top: 8, bottom: 8 })
+    .padding({
+      left: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      right: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      top: 12,
+      bottom: 12
+    })
+    .borderRadius(this.usesCardSurface() ? $r('app.float.card_radius') : 0)
+    .backgroundColor(this.usesCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+    .border({
+      width: { bottom: !this.usesCardSurface() ? 1 : 0 },
+      color: $r('app.color.divider_color'),
+      radius: this.usesCardSurface() ? $r('app.float.card_radius') : 0
+    })
     .alignItems(VerticalAlign.Center)
     .accessibilityText(`打开用户主页：${stripEmphasis(item.name)}`)
     .onClick(() => this.openPerson(item))
@@ -659,7 +688,19 @@ export struct SearchPage {
     }
     .id(`search_topic_${item.id}`)
     .width('100%')
-    .padding({ top: 8, bottom: 8 })
+    .padding({
+      left: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      right: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      top: 12,
+      bottom: 12
+    })
+    .borderRadius(this.usesCardSurface() ? $r('app.float.card_radius') : 0)
+    .backgroundColor(this.usesCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+    .border({
+      width: { bottom: !this.usesCardSurface() ? 1 : 0 },
+      color: $r('app.color.divider_color'),
+      radius: this.usesCardSurface() ? $r('app.float.card_radius') : 0
+    })
     .alignItems(VerticalAlign.Center)
     .accessibilityText(`在浏览器打开话题：${stripEmphasis(item.name)}`)
     .onClick(() => this.openTopicInBrowser(item))

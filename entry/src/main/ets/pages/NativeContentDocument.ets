@@ -463,6 +463,8 @@ export struct NativeContentDocument {
   scrollBindingKey: string = '';
   /** 内容段列数：≤1 时全部单列，视觉与原列表等价。 */
   @Prop @Watch('onFlowLayoutInvalidated') documentFlowColumns: number = 1;
+  /** 内容段是否采用卡片表面：false 且单列时走分割线紧凑行距（rowsGap=0）。 */
+  @Prop @Watch('onFlowLayoutInvalidated') documentFlowCardSurface: boolean = true;
   /** 条目稳定身份键（回答卡用 feedItemIdentity）。 */
   documentFlowKey?: (item: Object) => string;
   @BuilderParam documentFlowItem: (item: Object) => void = this.emptyFooter;
@@ -624,20 +626,21 @@ export struct NativeContentDocument {
     const trailingCount = (this.contentNotice.length > 0 ? 1 : 0)
       + (this.showContentEndMarker && !this.empty ? 1 : 0) + 1;
     const sections: SectionOptions[] = [];
-    if (flowColumns <= 1) {
-      // 单列：与原列表逐条线性排布等价；间距全部由 rowsGap 承担。
+    if (flowTotal === 0 || (flowColumns <= 1 && this.documentFlowCardSurface)) {
+      // 单列卡片或无列表段：与原列表逐条线性排布等价；间距全部由 rowsGap 承担。
       sections.push({
         itemsCount: leadingCount + flowTotal + trailingCount,
         crossCount: 1,
         rowsGap: spacing
       });
     } else {
+      const flowRowGap = flowColumns > 1 || this.documentFlowCardSurface ? spacing : 0;
       sections.push({ itemsCount: leadingCount, crossCount: 1, rowsGap: spacing });
       sections.push({
         itemsCount: flowTotal,
         crossCount: flowColumns,
-        rowsGap: spacing,
-        columnsGap: FEED_COLUMN_GAP_VP,
+        rowsGap: flowRowGap,
+        columnsGap: flowColumns > 1 ? FEED_COLUMN_GAP_VP : 0,
         margin: { top: spacing }
       });
       sections.push({
