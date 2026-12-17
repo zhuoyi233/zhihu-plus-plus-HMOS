@@ -30,6 +30,7 @@ export struct FollowingFeedPage {
   navigate: (destination: AppDestination) => void = (_destination: AppDestination): void => {
   };
   @State private activeTabIndex: number = 0;
+  private lastPublishedTabProgress: number = 0;
   private readonly swiperController: SwiperController = new SwiperController();
   @StorageProp('followingSelectedTabIndex') @Watch('rememberSelectedTab') followingSelectedTabIndex: number = 0;
   @StorageProp('followingTabSelectionTick') @Watch('onFollowingTabSelectionTick') followingTabSelectionTick: number = 0;
@@ -40,9 +41,11 @@ export struct FollowingFeedPage {
     const selected = AppStorage.get<number>('followingSelectedTabIndex') ?? this.selectedTabIndex;
     const initial = selected === 1 ? 1 : 0;
     this.activeTabIndex = initial;
+    this.lastPublishedTabProgress = initial;
     if (AppStorage.get<number>('followingSelectedTabIndex') !== initial) {
       AppStorage.setOrCreate('followingSelectedTabIndex', initial);
     }
+    AppStorage.setOrCreate('followingTabProgress', initial);
   }
 
   private rememberSelectedTab(): void {
@@ -145,12 +148,30 @@ export struct FollowingFeedPage {
     .indicator(false)
     .cachedCount(1)
     .nestedScroll(SwiperNestedScrollMode.SELF_FIRST)
-    .onChange((index: number): void => {
-      if (index === this.activeTabIndex) {
+    .onContentDidScroll((selectedIndex: number, index: number, position: number, _mainAxisLength: number): void => {
+      if (index !== selectedIndex) {
         return;
       }
-      this.activeTabIndex = index;
-      AppStorage.setOrCreate('followingSelectedTabIndex', index);
+      const progress = Math.max(0, Math.min(1, index - position));
+      if (Math.abs(progress - this.lastPublishedTabProgress) > 0.002) {
+        this.lastPublishedTabProgress = progress;
+        AppStorage.setOrCreate('followingTabProgress', progress);
+      }
+    })
+    .onAnimationEnd((index: number): void => {
+      const clamped = index === 1 ? 1 : 0;
+      this.lastPublishedTabProgress = clamped;
+      AppStorage.setOrCreate('followingTabProgress', clamped);
+    })
+    .onChange((index: number): void => {
+      const clamped = index === 1 ? 1 : 0;
+      this.lastPublishedTabProgress = clamped;
+      AppStorage.setOrCreate('followingTabProgress', clamped);
+      if (clamped === this.activeTabIndex) {
+        return;
+      }
+      this.activeTabIndex = clamped;
+      AppStorage.setOrCreate('followingSelectedTabIndex', clamped);
     })
     .width('100%')
     .layoutWeight(1)
