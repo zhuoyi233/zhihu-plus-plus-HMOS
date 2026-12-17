@@ -61,7 +61,11 @@ export function pauseVideo(state: VideoPlaybackState): VideoPlaybackState {
 }
 
 export function updateVideoPosition(state: VideoPlaybackState, generation: number, positionMs: number): VideoPlaybackState {
-  if (generation !== state.generation || state.phase !== VideoPlaybackPhase.PLAYING ||
+  // PLAYING 的周期进度与暂停/就绪态的 seek 提交都需更新位置，
+  // 否则暂停后拖动进度条，UI 进度不会跟随（旧实现仅 PLAYING 放行）。
+  if (generation !== state.generation ||
+    (state.phase !== VideoPlaybackPhase.PLAYING && state.phase !== VideoPlaybackPhase.PAUSED &&
+      state.phase !== VideoPlaybackPhase.READY) ||
     !Number.isSafeInteger(positionMs) || positionMs < 0 || positionMs > state.durationMs) {
     return state;
   }

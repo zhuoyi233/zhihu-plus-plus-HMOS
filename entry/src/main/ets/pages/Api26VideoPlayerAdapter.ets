@@ -24,6 +24,8 @@ export interface Api26NativeVideoPlayer {
   play(): Promise<void>;
   pause(): Promise<void>;
   seek(positionMs: number): void;
+  onSeekDone(listener: (positionMs: number) => void): void;
+  getCurrentTime(): number;
   release(): Promise<void>;
 }
 
@@ -89,7 +91,19 @@ export class HarmonyApi26NativeVideoPlayer implements Api26NativeVideoPlayer {
   }
 
   seek(positionMs: number): void {
-    this.player.seek(positionMs);
+    // SEEK_CLOSEST：seek 到最接近目标的帧（精确 seek）。
+    // 默认的 SEEK_PREV_SYNC 会回退到前一个关键帧——MP4 直链实测会回跳近 10 秒。
+    this.player.seek(positionMs, media.SeekMode.SEEK_CLOSEST);
+  }
+
+  onSeekDone(listener: (positionMs: number) => void): void {
+    this.player.on('seekDone', (positionMs: number): void => {
+      listener(positionMs);
+    });
+  }
+
+  getCurrentTime(): number {
+    return this.player.currentTime;
   }
 
   release(): Promise<void> {
@@ -105,9 +119,15 @@ export class HarmonyApi26NativeVideoPlayerFactory implements Api26NativeVideoPla
   }
 }
 
+const SEEK_SETTLE_TIMEOUT_MS: number = 5000;
+
+interface Api26VideoSeekRequest {
+  positionMs: number;
+  resolve: (actualPositionMs: number | undefined) => void;
+  reject: (error: Error) => void;
+}
+
 /**
- * 将 API 26 AVPlayer 绑定至由 XComponent 提供的 surface。
- *
  * 播放器每次 prepare 仅创建一个实例；release 会使尚未返回的 create 结果立即释放，
  * 避免页面离开后迟到的系统回调重新占用 surface。
  */
@@ -119,6 +139,9 @@ export class Api26VideoPlayerAdapter implements VideoPlayerAdapter {
   private operation: number = 0;
   private released: boolean = false;
   private pendingPrepareReject: ((error: Error) => void) | undefined = undefined;
+  private activeSeek: Api26VideoSeekRequest | undefined = undefined;
+  private queuedSeek: Api26VideoSeekRequest | undefined = undefined;
+  private seekTimeoutId: number = -1;
 
   constructor(surfaceId: string, factory: Api26NativeVideoPlayerFactory = new HarmonyApi26NativeVideoPlayerFactory()) {
     this.surfaceId = surfaceId;
@@ -129,6 +152,7 @@ export class Api26VideoPlayerAdapter implements VideoPlayerAdapter {
     if (!isApi26VideoSurfaceId(this.surfaceId)) {
       return Promise.reject(new Error('视频画面尚未准备完成'));
     }
+    this.cancelSeeks();
     const currentOperation = this.nextOperation();
     this.callbacks = callbacks;
     return this.factory.create().then((player: Api26NativeVideoPlayer): Promise<void> => {
@@ -192,6 +216,9 @@ export class Api26VideoPlayerAdapter implements VideoPlayerAdapter {
           }
           this.onNativeError(currentOperation);
         });
+        player.onSeekDone((positionMs: number): void => {
+          this.onNativeSeekDone(currentOperation, positionMs);
+        });
         try {
           player.setSource(source.url);
         } catch (_error) {
@@ -223,21 +250,23 @@ export class Api26VideoPlayerAdapter implements VideoPlayerAdapter {
     return this.nativePlayer.pause();
   }
 
-  seek(positionMs: number): Promise<void> {
+  seek(positionMs: number): Promise<number | undefined> {
     if (this.nativePlayer === undefined || this.released) {
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     }
-    try {
-      this.nativePlayer.seek(positionMs);
-      return Promise.resolve();
-    } catch (_error) {
-      return Promise.reject(new Error('视频进度调整失败'));
-    }
+    return new Promise<number | undefined>((resolve: (actualPositionMs: number | undefined) => void,
+      reject: (error: Error) => void): void => {
+      // 原生播放器一次只处理一个定位，中间排队的目标合并成最后一次。
+      this.queuedSeek?.resolve(undefined);
+      this.queuedSeek = { positionMs: positionMs, resolve: resolve, reject: reject };
+      this.startQueuedSeek();
+    });
   }
 
   release(): Promise<void> {
     const pendingReject = this.pendingPrepareReject;
     this.pendingPrepareReject = undefined;
+    this.cancelSeeks();
     this.nextOperation();
     this.released = true;
     this.callbacks = undefined;
@@ -281,6 +310,51 @@ export class Api26VideoPlayerAdapter implements VideoPlayerAdapter {
     if (this.isCurrent(operation) && Number.isSafeInteger(positionMs) && positionMs >= 0) {
       this.callbacks?.onPosition(positionMs);
     }
+  }
+
+  private onNativeSeekDone(operation: number, positionMs: number): void {
+    if (!this.isCurrent(operation) || this.activeSeek?.positionMs !== positionMs) {
+      return;
+    }
+    // seekDone 参数是请求的目标位置，currentTime 才是实际落点。
+    this.finishSeek(this.nativePlayer?.getCurrentTime());
+  }
+
+  private startQueuedSeek(): void {
+    const request = this.queuedSeek;
+    const player = this.nativePlayer;
+    if (this.activeSeek !== undefined || request === undefined || player === undefined) {
+      return;
+    }
+    this.queuedSeek = undefined;
+    this.activeSeek = request;
+    this.seekTimeoutId = setTimeout((): void => this.finishSeek(undefined), SEEK_SETTLE_TIMEOUT_MS);
+    try {
+      player.seek(request.positionMs);
+    } catch (_error) {
+      this.takeActiveSeek()?.reject(new Error('视频进度调整失败'));
+    }
+  }
+
+  private finishSeek(positionMs: number | undefined): void {
+    this.takeActiveSeek()?.resolve(positionMs);
+    this.startQueuedSeek();
+  }
+
+  private takeActiveSeek(): Api26VideoSeekRequest | undefined {
+    if (this.seekTimeoutId >= 0) {
+      clearTimeout(this.seekTimeoutId);
+      this.seekTimeoutId = -1;
+    }
+    const request = this.activeSeek;
+    this.activeSeek = undefined;
+    return request;
+  }
+
+  private cancelSeeks(): void {
+    this.takeActiveSeek()?.resolve(undefined);
+    this.queuedSeek?.resolve(undefined);
+    this.queuedSeek = undefined;
   }
 
   private nextOperation(): number {

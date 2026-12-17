@@ -45,9 +45,9 @@ class FakeVideoPlayer implements VideoPlayerAdapter {
     return Promise.resolve();
   }
 
-  seek(_positionMs: number): Promise<void> {
+  seek(positionMs: number): Promise<number | undefined> {
     this.seekCalls += 1;
-    return Promise.resolve();
+    return Promise.resolve(positionMs);
   }
 
   release(): Promise<void> {
@@ -106,8 +106,8 @@ export default function videoPlaybackControllerTest(): void {
 
       controller.activate('456');
       Promise.resolve().then((): void => {
+        // onReady 后控制器自动起播（无需显式 play 调用）。
         player.callbacks?.onReady(1000);
-        controller.play();
       }).then((): void => {
         controller.seek(500);
       }).then((): void => {
@@ -118,6 +118,25 @@ export default function videoPlaybackControllerTest(): void {
         expect(player.pauseCalls).assertEqual(1);
         expect(latest?.playback.phase).assertEqual(VideoPlaybackPhase.PAUSED);
         expect(latest?.playback.positionMs).assertEqual(500);
+        done();
+      });
+    });
+
+    it('autoPlaysAfterSourceReadyWithoutExplicitPlayCall', 0, (done: Function) => {
+      const player = new FakeVideoPlayer();
+      let latest: VideoPlaybackPageViewState | undefined = undefined;
+      const source: VideoPlaybackSource = { contentId: '999', url: 'https://video.zhimg.com/asset.mp4' };
+      const controller = new VideoPlaybackController(new FakeSourceResolver(source), player,
+        (state: VideoPlaybackPageViewState): void => {
+          latest = state;
+        });
+
+      controller.activate('999');
+      Promise.resolve().then((): void => {
+        player.callbacks?.onReady(1000);
+      }).then((): void => {
+        expect(player.playCalls).assertEqual(1);
+        expect(latest?.playback.phase).assertEqual(VideoPlaybackPhase.PLAYING);
         done();
       });
     });

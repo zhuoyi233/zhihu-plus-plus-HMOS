@@ -38,6 +38,7 @@ __pycache__/
 
 # HarmonyOS / DevEco Studio generated files
 .hvigor/
+.appanalyzer/
 **/.test/
 oh_modules/
 **/build/

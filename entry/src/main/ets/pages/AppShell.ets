@@ -976,6 +976,9 @@ export struct AppShell {
         );
       }
       .titleBar({ style: getImmersiveTitleBarStyle(this.immersiveMaterialMode(), this.immersiveMaterialSupportState()), avoidLayoutSafeArea: true, content: { title: { mainTitle: '视频' }, divider: { showType: DividerShowType.OFF } } })
+      // 视频页为全屏自绘控制条（自带 × 退出按钮 + 系统返回手势）：隐藏导航标题栏，
+      // 避免标题栏区域拦截顶部控制条的触控（同评论页图片预览的 hideTitleBar 先例）。
+      .hideTitleBar(true)
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.WRITE_ANSWER) {
