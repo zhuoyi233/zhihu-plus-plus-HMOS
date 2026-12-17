@@ -33,6 +33,7 @@ import {
   CollectionContentPhase,
   CollectionContentViewState
 } from './CollectionContentState';
+import { readingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 通栏 section（错误横幅/加载尾）的段间距：维持本页面既有 10vp 口径，不随卡片样式变化。 */
 const CHROME_SECTION_GAP_VP: number = 10;
@@ -360,7 +361,12 @@ export struct CollectionContentPage {
       showThumbnail: this.showFeedThumbnail,
       cardTestId: `collection_content_${item.kind}_${item.id}`,
       footerTestId: `collection_content_footer_${item.kind}_${item.id}`,
-      onOpen: (): void => this.navigate(collectionContentDestination(item)),
+      onOpen: (): void => {
+        recordReadingSourceOpen(`collection:${this.collectionId}`, this.items.map((entry: CollectionContentItem) =>
+          readingQueueItem(entry.kind, entry.id, entry.title, entry.authorName)),
+          readingQueueItem(item.kind, item.id, item.title, item.authorName));
+        this.navigate(collectionContentDestination(item));
+      },
       moreSlot: (): void => {
         this.contentMenuButton(item)
       }

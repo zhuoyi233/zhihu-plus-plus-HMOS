@@ -13,7 +13,6 @@ import {
   CollectionRepository,
   ContentBlockingMatcher,
   ContentBlockingSession,
-  defaultSpeechPreferences,
   ContentDetailKind,
   ContentRepository,
   ContentVoteState,
@@ -59,7 +58,8 @@ import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
 import { SegmentPill } from './components/SegmentPill';
 import { ContentImagePreview } from './NativeContentDocument';
 import { BlockingActionContext, BlockingActionController, BlockingActionPhase, BlockingActionViewState } from './BlockingActionState';
-import { getSpeechPlaybackService, SpeechPlaybackStatus } from '../platform/SpeechPlaybackService';
+import { isReadingItem, startReadingFrom, stopReading } from './ReadingPlayerRuntime';
+import { ReadingContentKind } from './ReadingQueue';
 import { contentDetailErrorMessage, LoadedContentDetail, recordContentOpen } from './ContentDetailState';
 import { formatContentDateTime } from './ContentDetailPages';
 import {
@@ -311,8 +311,8 @@ export struct ContinuousAnswerPage {
   @State private doubleTapAskSheetShown: boolean = false;
   private doubleTapAskAnswerId: string = '';
   private lastBodyDoubleTapAt: number = 0;
-  /** 朗读服务状态 tick（AppStorage 广播）：逐答菜单朗读态随播报状态刷新。 */
-  @StorageProp('speechPlaybackTick') private speechPlaybackTick: number = 0;
+  /** 朗读播放器状态 tick（AppStorage 广播）：逐答菜单朗读态随播报状态刷新。 */
+  @StorageProp('readingPlayerTick') private readingPlayerTick: number = 0;
   /** 账号变更广播（退出/切换登录）：互动弹层与乐观缓存立即失效（计划 §4.4）。 */
   @StorageProp('loginFeedReloadTick') @Watch('onLoginChanged') private loginTick: number = 0;
   /** 屏蔽控制器（rules/history 就绪时创建）：结果经 message toast 反馈。 */
@@ -1510,60 +1510,34 @@ export struct ContinuousAnswerPage {
     }
   }
 
-  // ---------- 逐答朗读（计划 §5：朗读绑定启动时选定的回答，不随滚动换目标、不连播） ----------
+  // ---------- 逐答朗读（全局播放器；离开本页不中断。本页按单条朗读，不随滚动换目标） ----------
 
   private isAnswerSpeaking(answerId: string): boolean {
-    const _tick = this.speechPlaybackTick;
-    const snapshot = getSpeechPlaybackService().getSnapshot();
-    return (snapshot.status === SpeechPlaybackStatus.INITIALIZING ||
-      snapshot.status === SpeechPlaybackStatus.SPEAKING) && snapshot.contentId === answerId;
+    const _tick = this.readingPlayerTick;
+    return isReadingItem(ReadingContentKind.ANSWER, answerId);
   }
 
   private async toggleAnswerSpeech(answerId: string): Promise<void> {
-    const generation = this.accountGeneration;
-    const service = getSpeechPlaybackService();
     if (this.isAnswerSpeaking(answerId)) {
-      service.stop();
+      stopReading();
       this.toast('已停止朗读');
       return;
     }
-    const answer = this.scheduler?.record(answerId)?.answer;
-    if (answer === undefined) {
-      this.toast('正文尚未加载，稍后再试');
-      return;
-    }
-    const context = getAbilityContext();
+    const generation = this.accountGeneration;
+    const author = this.authorOf(answerId);
     try {
-      const preferences = context === undefined ? defaultSpeechPreferences() :
-        await new AppPreferencesStore(context).loadSpeechPreferences();
-      if (!this.isAccountCurrent(generation)) {
-        return;
-      }
-      const questionTitle = this.questionTitle;
-      const parts: Array<string> = [];
-      if (questionTitle.length > 0) {
-        parts.push(questionTitle);
-      }
-      const author = this.authorOf(answerId);
-      if (author.name.length > 0) {
-        parts.push(`作者 ${author.name}`);
-      }
-      parseZhihuHtml(answer.contentHtml).forEach((block: ReaderBlock): void => {
-        const text = block.text.trim();
-        if (text.length > 0) {
-          parts.push(text);
+      const failure = await startReadingFrom({
+        kind: ReadingContentKind.ANSWER,
+        id: answerId,
+        title: this.questionTitle,
+        author: author.name,
+        questionId: this.questionId
+      }, { singleOnly: true });
+      if (this.isAccountCurrent(generation)) {
+        if (failure.length > 0) {
+          this.toast(failure);
         }
-      });
-      if (parts.length === 0 && answer.excerpt.trim().length > 0) {
-        parts.push(answer.excerpt.trim());
       }
-      await service.speak(answerId, questionTitle.length > 0 ? questionTitle : '连续阅读',
-        parts.join('。\n'), preferences);
-      if (!this.isAccountCurrent(generation)) {
-        return;
-      }
-      const snapshot = service.getSnapshot();
-      this.toast(snapshot.status === SpeechPlaybackStatus.ERROR ? snapshot.message : '已开始朗读');
     } catch (_error) {
       if (this.isAccountCurrent(generation)) {
         this.toast('朗读启动失败，请稍后重试');
@@ -1769,9 +1743,6 @@ export struct ContinuousAnswerPage {
     this.linkCardMetaLoader?.dispose();
     this.linkCardMetaLoader = undefined;
     this.blockingAction = undefined;
-    if (this.isAnswerSpeaking(currentAnswerId)) {
-      getSpeechPlaybackService().stop();
-    }
     if (this.dwellTimer >= 0) {
       clearTimeout(this.dwellTimer);
       this.dwellTimer = -1;

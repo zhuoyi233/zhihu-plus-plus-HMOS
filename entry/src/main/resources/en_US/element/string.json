@@ -15,6 +15,10 @@
     {
       "name": "pasteboard_read_reason",
       "value": "Detect Zhihu links in the clipboard for quick navigation on launch"
+    },
+    {
+      "name": "keep_background_running_reason",
+      "value": "Keep reading aloud in the background and on the lock screen"
     }
   ]
 }

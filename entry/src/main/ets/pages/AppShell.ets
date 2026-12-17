@@ -1,4 +1,13 @@
 import { setFeedScrollOwner } from './FeedScrollOwnership';
+import {
+  hasReadingSession,
+  READING_PLAYER_MESSAGE_KEY,
+  stopReadingForSessionChange,
+  takeReadingOpenRequest
+} from './ReadingPlayerRuntime';
+import { ReadingContentKind, ReadingQueueItem } from './ReadingQueue';
+import { ReadingPlayerCapsule } from './components/ReadingPlayerCapsule';
+
 import { updateStatusBarAppearance } from '../platform/SystemBars';
 import { QuestionTitleBar } from './QuestionTitleBar';
 import { destinationScrollKey, destinationScrollRegistry } from './DestinationScrollRegistry';
@@ -118,6 +127,12 @@ import { TOP_BAR_BUTTON_DIAMETER_VP } from '../common/style/TopBarMaterial';
 import { ChannelFeedInteractionBridge } from './ChannelFeedState';
 import { dailyDateCursor, dailyPickerDate, formatDailyDate } from './DailyFeedDates';
 
+/** 底部页签栏占高（vp）：顶层页的朗读胶囊浮在页签栏上方。 */
+const READING_CAPSULE_TAB_BAR_VP: number = 64;
+/** 自带底部操作胶囊的详情页：朗读胶囊由页面自己叠在操作胶囊上方（跟随智感握姿），根壳不重复绘制。 */
+const READING_CAPSULE_INLINE_DESTINATIONS: Array<string> = [AppDestinationName.ANSWER, AppDestinationName.ARTICLE,
+  AppDestinationName.QUESTION, AppDestinationName.PIN];
+
 const PROJECT_HOME_URI: string = 'https://github.com/zhuoyi233/zhihu-plus-plus-HMOS';
 
 /** 独立路由页在顶栏动作通道里的注册 id（与页面内的常量保持一致）。 */
@@ -208,6 +223,18 @@ export struct AppShell {
   // 登录/登出经 AppStorage 广播 sessionStateTick（LoginSessionGateway 非可观察对象，
   // 直接 getState() 不驱动 UI）；快照仅在 tick 变化时刷新，供账号概览等方法读取。
   @StorageProp('sessionStateTick') @Watch('onSessionStateTick') sessionStateTick: number = 0;
+  /** 连续朗读提示（跳过失败条目等）：运行时广播，根壳统一弹 toast。 */
+  @StorageProp('readingPlayerMessageTick') @Watch('onReadingPlayerMessage') private readingPlayerMessageTick: number = 0;
+  /** 系统朗读面板里点按标题：打开对应内容。 */
+  @StorageProp('readingOpenRequestTick') @Watch('onReadingOpenRequest') private readingOpenRequestTick: number = 0;
+  @StorageProp('readingPlayerTick') private readingPlayerTick: number = 0;
+  @StorageProp('bottomRectHeight') private readingInsetBottomVp: number = 0;
+  /** 导航栈栈顶页面名（空串为顶层页签）：决定朗读胶囊由根壳绘制还是交给详情页。 */
+  @State private navTopName: string = '';
+  private readonly onNavDestinationSwitch = (): void => {
+    const names = this.pathStack.getAllPathName();
+    this.navTopName = names.length > 0 ? names[names.length - 1] : '';
+  };
   @State private sessionSnapshot?: SessionState = undefined;
   @State private themeMode: AppThemeMode = AppThemeMode.SYSTEM;
   /** 回答页双击正文动作（对齐上游 answerDoubleTapAction）：AppStorage 广播与详情页双向同步。 */
@@ -363,6 +390,7 @@ export struct AppShell {
   }
 
   aboutToAppear(): void {
+    this.getUIContext().getUIObserver().on('navDestinationSwitch', this.onNavDestinationSwitch);
     this.themeMounted = true;
     topLevelScrollRegistry.register(SETTINGS_SCROLL_KEY, this.settingsScroller);
     this.refreshTabScrollerBindings();
@@ -412,6 +440,7 @@ export struct AppShell {
   }
 
   aboutToDisappear(): void {
+    this.getUIContext().getUIObserver().off('navDestinationSwitch', this.onNavDestinationSwitch);
     this.themeMounted = false;
     this.themeOperationGuard.invalidate();
     this.themeColorOperationGuard.invalidate();
@@ -1421,6 +1450,24 @@ export struct AppShell {
       .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .systemBarStyle({ statusBarContentColor: this.systemBarContentColor },
         { statusBarContentColor: this.systemBarContentColor })
+
+      // 连续朗读播放胶囊（根壳兜底）：顶层页浮在页签栏上方，其他页面贴底右侧；详情页由页面自绘。
+      if (this.globalReadingCapsuleVisible()) {
+        Column() {
+          Row() {
+            ReadingPlayerCapsule()
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
+          .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
+          .hitTestBehavior(HitTestMode.Transparent)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .padding({ bottom: this.globalReadingCapsuleBottom() })
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
 
       // 弹层统一挂在根壳上，任何页面触发版本/许可/项目主页说明都能弹出，
       // 不依赖“我的”页或某一个 NavDestination 是否仍在前台。
@@ -2540,6 +2587,52 @@ export struct AppShell {
 
   private onSessionStateTick(): void {
     this.sessionSnapshot = this.session?.getState();
+    // 登录、退出、切换身份后不再以新身份续读旧队列。
+    stopReadingForSessionChange();
+  }
+
+  private onReadingPlayerMessage(): void {
+    const message = AppStorage.get<string>(READING_PLAYER_MESSAGE_KEY) ?? '';
+    if (message.length > 0) {
+      this.getUIContext().getPromptAction().showToast({ message: message });
+    }
+  }
+
+  private globalReadingCapsuleVisible(): boolean {
+    const _tick = this.readingPlayerTick;
+    return hasReadingSession() && !this.detailImmersiveActive &&
+      !READING_CAPSULE_INLINE_DESTINATIONS.includes(this.navTopName);
+  }
+
+  private globalReadingCapsuleBottom(): number {
+    const inset = Math.max(this.readingInsetBottomVp, 0);
+    return this.navTopName.length === 0 ? inset + READING_CAPSULE_TAB_BAR_VP + 8 : inset + 12;
+  }
+
+  private onReadingOpenRequest(): void {
+    const item = takeReadingOpenRequest();
+    if (item !== undefined) {
+      this.openReadingItem(item);
+    }
+  }
+
+  private openReadingItem(item: ReadingQueueItem): void {
+    switch (item.kind) {
+      case ReadingContentKind.ANSWER:
+        this.navigate({ name: AppDestinationName.ANSWER, id: item.id });
+        break;
+      case ReadingContentKind.ARTICLE:
+        this.navigate({ name: AppDestinationName.ARTICLE, id: item.id });
+        break;
+      case ReadingContentKind.QUESTION:
+        this.navigate({ name: AppDestinationName.QUESTION, id: item.id });
+        break;
+      case ReadingContentKind.PIN:
+        this.navigate({ name: AppDestinationName.PIN, id: item.id });
+        break;
+      default:
+        break;
+    }
   }
 
   private accountSessionState(): SessionState | undefined {

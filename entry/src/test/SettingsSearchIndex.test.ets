@@ -90,11 +90,11 @@ export default function settingsSearchIndexTest(): void {
     it('ranksDetailItemsBeforeCategories', 0, () => {
       const entries: Array<SettingsSearchEntry> = visibleSettingsSearchEntries(authenticatedOptions(false));
 
-      // 语速：细项标题完全匹配优先，分类仅关键词命中。
-      const speed: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '语速');
-      expect(speed.length > 0).assertTrue();
-      expect(speed[0].id).assertEqual('reading_speed');
-      expect(speed[0].highlightGroupId).assertEqual('reading_group_voice');
+      // 连续朗读条数：细项标题完全匹配优先，分类仅关键词命中。
+      const queueLimit: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '连续朗读条数');
+      expect(queueLimit.length > 0).assertTrue();
+      expect(queueLimit[0].id).assertEqual('reading_queue_limit');
+      expect(queueLimit[0].highlightGroupId).assertEqual('reading_group_queue');
 
       // 行间距别名落到行高细项。
       const lineHeight: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '行间距');
@@ -145,11 +145,11 @@ export default function settingsSearchIndexTest(): void {
       const entries: Array<SettingsSearchEntry> = visibleSettingsSearchEntries(authenticatedOptions(false));
 
       // 两个词分别命中标题与关键词。
-      const speech: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '朗读 语速');
-      expect(speech.some((entry: SettingsSearchEntry): boolean => entry.id === 'reading_speed')).assertTrue();
+      const speech: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '朗读 过渡语');
+      expect(speech.some((entry: SettingsSearchEntry): boolean => entry.id === 'reading_transition')).assertTrue();
 
       // 任一词未命中即整体不命中。
-      const none: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '语速 完全不存在的词');
+      const none: Array<SettingsSearchEntry> = matchSettingsSearchEntries(entries, '过渡语 完全不存在的词');
       expect(none.length).assertEqual(0);
 
       // 大小写不敏感：GitHub 标题完全匹配排第一。

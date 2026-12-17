@@ -67,6 +67,29 @@ export class OpenedContentStore implements ReadHistoryGateway {
     }
   }
 
+  /** 批量查询已打开身份：返回 contentKeys 中已有打开记录的键（连续朗读跳过已读回答用）。 */
+  async queryOpenedKeys(contentKeys: Array<string>): Promise<Array<string>> {
+    const keys = contentKeys.filter((key: string): boolean => key.trim().length > 0);
+    const opened: Array<string> = [];
+    if (keys.length === 0) {
+      return opened;
+    }
+    await this.mutationQueue;
+    const store = await this.database.open();
+    const predicates = new relationalStore.RdbPredicates(TABLE_NAME).in('content_key', keys);
+    const resultSet = await store.query(predicates, ['content_key']);
+    try {
+      if (resultSet.goToFirstRow()) {
+        do {
+          opened.push(resultSet.getString(resultSet.getColumnIndex('content_key')));
+        } while (resultSet.goToNextRow());
+      }
+      return opened;
+    } finally {
+      resultSet.close();
+    }
+  }
+
   async queryRecent(limit: number = MAX_READ_HISTORY_ITEMS): Promise<Array<OpenedContent>> {
     if (!Number.isSafeInteger(limit) || limit <= 0 || limit > MAX_READ_HISTORY_ITEMS) {
       throw new Error('Read history limit must be between 1 and 1000');
