@@ -12,6 +12,7 @@ import {
 } from './DomainModels';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { htmlExcerptToText } from './HtmlExcerpt';
+import { extractMomentActorName, extractSourceActionText, formatMomentActionText } from './MomentActionText';
 import {
   JsonArrayValue,
   jsonBoolean,
@@ -398,12 +399,16 @@ export function decodeFeedPage(json: string): FeedPage {
       return;
     }
     try {
+      const verb = textOrEmpty(item.get('verb'), 'feed.verb');
+      const explicitAction = optionalTextStrict(item.get('action_text'), 'feed.action_text') ??
+        optionalTextStrict(item.get('moment_desc'), 'feed.moment_desc') ??
+        optionalTextStrict(item.get('detail_text'), 'feed.detail_text') ??
+        extractSourceActionText(item);
+      const actionText = formatMomentActionText(explicitAction, verb, extractMomentActorName(item), true);
       items.push({
         id: requiredId(item.get('id'), 'feed.id'),
-        verb: textOrEmpty(item.get('verb'), 'feed.verb'),
-        actionText: optionalTextStrict(item.get('action_text'), 'feed.action_text') ??
-          optionalTextStrict(item.get('moment_desc'), 'feed.moment_desc') ??
-          optionalTextStrict(item.get('detail_text'), 'feed.detail_text'),
+        verb: verb,
+        actionText: actionText,
         createdAt: numberOrDefault(item.get('created_time'), 0, 'feed.created_time'),
         updatedAt: numberOrDefault(item.get('updated_time'), 0, 'feed.updated_time'),
         target: feedTargetFromObject(target)

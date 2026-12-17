@@ -22,6 +22,7 @@ import {
 } from './DomainModels';
 import { DomainDecodeError, DomainDecodeFailureKind } from './ZhihuDomainDecoder';
 import { htmlExcerptToText } from './HtmlExcerpt';
+import { extractSourceActionText, formatMomentActionText } from './MomentActionText';
 
 function invalid(message: string): DomainDecodeError {
   return new DomainDecodeError(DomainDecodeFailureKind.MISSING_FIELD, message);
@@ -162,16 +163,24 @@ function item(section: PeopleContentSection, value: JsonValue): PeopleContentIte
     return undefined;
   }
   const targetType = jsonString(target.get('type'));
+  const explicitAction = text(object.get('action_text'), 'activity.action_text').trim() ||
+    text(object.get('moment_desc'), 'activity.moment_desc').trim() ||
+    text(object.get('detail_text'), 'activity.detail_text').trim() ||
+    extractSourceActionText(object);
+  const verb = text(object.get('verb'), 'activity.verb');
+  const actionText = formatMomentActionText(explicitAction, verb, undefined, false);
+  let decoded: PeopleContentItem | undefined = undefined;
   if (targetType === PeopleContentKind.ANSWER) {
-    return answer(target);
+    decoded = answer(target);
+  } else if (targetType === PeopleContentKind.ARTICLE) {
+    decoded = article(target);
+  } else if (targetType === 'pin') {
+    decoded = pin(target);
   }
-  if (targetType === PeopleContentKind.ARTICLE) {
-    return article(target);
+  if (decoded !== undefined && actionText !== undefined) {
+    decoded.actionText = actionText;
   }
-  if (targetType === 'pin') {
-    return pin(target);
-  }
-  return undefined;
+  return decoded;
 }
 
 export function decodePeopleContentPage(json: string, section: PeopleContentSection): PeopleContentPage {

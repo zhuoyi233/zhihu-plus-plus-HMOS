@@ -47,7 +47,8 @@ import {
   FeedColumnMode,
   FeedItem,
   FeedTargetKind,
-  isNativeDailyStoryEnabled
+  isNativeDailyStoryEnabled,
+  zhihuVerbActionText
 } from 'data';
 import {
   BlockingActionContext,
@@ -1230,6 +1231,10 @@ export function channelActionLabel(item: FeedItem, source: ChannelFeedSource): s
   const actionText = item.actionText?.trim() ?? '';
   if (actionText.length > 0) {
     return actionText;
+  }
+  const verbAction = zhihuVerbActionText(item.verb);
+  if (verbAction !== undefined) {
+    return verbAction;
   }
   if (source === ChannelFeedSource.FOLLOWING) {
     return '关注动态';

@@ -819,9 +819,21 @@ export struct PeopleDetailPage {
   private contentCard(item: PeopleContentItem) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       Column({ space: $r('app.float.spacing_small') }) {
-        Text(peopleContentKindLabel(item.kind))
-          .fontSize($r('app.float.secondary_font_size'))
-          .fontColor(this.resolvedThemeColor)
+        Row({ space: $r('app.float.spacing_xsmall') }) {
+          if ((item.actionText?.trim() ?? '').length > 0) {
+            Text(item.actionText ?? '')
+              .id(`people_content_action_${item.kind}_${item.id}`)
+              .fontSize($r('app.float.secondary_font_size'))
+              .fontColor($r('app.color.secondary_text'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+          Text(peopleContentKindLabel(item.kind))
+            .fontSize($r('app.float.secondary_font_size'))
+            .fontColor(this.resolvedThemeColor)
+        }
+        .width('100%')
         Text(item.title)
           .fontSize($r('app.float.heading_font_size'))
           .fontWeight(FontWeight.Medium)

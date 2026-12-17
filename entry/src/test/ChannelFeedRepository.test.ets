@@ -521,6 +521,28 @@ export default function channelFeedRepositoryTest(): void {
       expect(retried.items.length).assertEqual(1);
       expect(factory.requests.length).assertEqual(3);
     });
+
+    it('derivesMomentActionTextFromVerbActorsAndSource', 0, () => {
+      const json = '{"data":[' +
+        '{"id":"m1","verb":"MEMBER_VOTEUP_ANSWER","actors":[{"name":"张三"}],' +
+        '"target":{"type":"answer","id":"101","question":{"title":"问题一"},"excerpt":"摘要"}},' +
+        '{"id":"m2","verb":"MEMBER_CREATE_ARTICLE","source":{"action_text":"发表了文章","actor_text":"李四"},' +
+        '"target":{"type":"article","id":"102","title":"文章二","excerpt":"摘要"}},' +
+        '{"id":"m3","verb":"RAW_UNKNOWN_VERB",' +
+        '"target":{"type":"answer","id":"103","question":{"title":"问题三"},"excerpt":"摘要"}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodeChannelContentPage(json);
+      expect(page.items.length).assertEqual(3);
+      if (page.items[0].kind === ChannelFeedItemKind.CONTENT &&
+        page.items[1].kind === ChannelFeedItemKind.CONTENT &&
+        page.items[2].kind === ChannelFeedItemKind.CONTENT) {
+        expect(page.items[0].feedItem.actionText).assertEqual('张三 赞同了回答');
+        expect(page.items[1].feedItem.actionText).assertEqual('李四 发表了文章');
+        expect(page.items[2].feedItem.actionText).assertUndefined();
+      } else {
+        expect(false).assertTrue();
+      }
+    });
   });
 }
 
