@@ -45,9 +45,9 @@ class FakeVideoPlayer implements VideoPlayerAdapter {
     return Promise.resolve();
   }
 
-  seek(_positionMs: number): Promise<void> {
+  seek(positionMs: number): Promise<number | undefined> {
     this.seekCalls += 1;
-    return Promise.resolve();
+    return Promise.resolve(positionMs);
   }
 
   release(): Promise<void> {

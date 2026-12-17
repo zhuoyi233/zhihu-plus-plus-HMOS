@@ -16,8 +16,10 @@ import { RepositoryVideoSourceResolver } from './RepositoryVideoSourceResolver';
 import { takeVideoPlaybackContext, VideoPlaybackContext } from './VideoPlaybackHandoff';
 import { window } from '@kit.ArkUI';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
+import { HarmonyVideoFullscreenTarget, VideoFullscreenController } from './VideoFullscreenController';
 
 const CONTROLS_HIDE_DELAY_MS: number = 3000;
+const videoFullscreen = new VideoFullscreenController();
 
 @Component
 export struct VideoPlaybackPage {
@@ -35,9 +37,9 @@ export struct VideoPlaybackPage {
   @State private landscapeFullScreen: boolean = false;
   // 进度条本地交互位置：非空期间进度条显示该值，避免外部播放进度把滑块拽回（拖拽/点按跟手）。
   @State private scrubPositionMs: number | undefined = undefined;
-  private pendingSeekTargetMs: number | undefined = undefined;
-  private lastCommittedSeekTargetMs: number = -1;
-  private lastCommittedSeekAtMs: number = 0;
+  private seekInteractionId: number = 0;
+  private lastSeekClickTargetMs: number = -1;
+  private lastSeekClickAtMs: number = 0;
   @StorageProp('statusBarHeight') private statusBarHeightVp: number = 0;
   private readonly surfaceController: XComponentController = new XComponentController();
   private controller: VideoPlaybackController | undefined = undefined;
@@ -196,20 +198,32 @@ export struct VideoPlaybackPage {
     this.showControls();
     const targetMs = Math.floor(value);
     if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+      this.seekInteractionId += 1;
+      this.lastSeekClickTargetMs = -1;
       this.scrubPositionMs = targetMs;
       return;
     }
-    // Click/End 提交 seek：一次点按会连续收到 Click+End（同值同毫秒），
-    // 500ms 内同值去重，避免向播放器发出双重 seek（实测会干扰落点）。
+    // 点按可能同时产生 Click 和 End，只忽略与刚才点按成对的 End。
     const now = Date.now();
-    if (targetMs === this.lastCommittedSeekTargetMs && now - this.lastCommittedSeekAtMs < 500) {
+    if (mode === SliderChangeMode.End && targetMs === this.lastSeekClickTargetMs &&
+      now - this.lastSeekClickAtMs < 500) {
+      this.lastSeekClickTargetMs = -1;
       return;
     }
-    this.lastCommittedSeekTargetMs = targetMs;
-    this.lastCommittedSeekAtMs = now;
-    this.pendingSeekTargetMs = targetMs;
+    const controller = this.controller;
+    if (controller === undefined) {
+      this.scrubPositionMs = undefined;
+      return;
+    }
+    this.lastSeekClickTargetMs = mode === SliderChangeMode.Click ? targetMs : -1;
+    this.lastSeekClickAtMs = now;
+    const interactionId = ++this.seekInteractionId;
     this.scrubPositionMs = targetMs;
-    this.controller?.seek(targetMs);
+    controller.seek(targetMs).then((): void => {
+      if (interactionId === this.seekInteractionId) {
+        this.scrubPositionMs = undefined;
+      }
+    });
   }
 
   private toggleControls(): void {
@@ -247,40 +261,26 @@ export struct VideoPlaybackPage {
   }
 
   private toggleLandscapeFullScreen(): void {
-    this.applyLandscapeFullScreen(!this.landscapeFullScreen);
     this.showControls();
-  }
-
-  private applyLandscapeFullScreen(enabled: boolean): void {
+    if (this.landscapeFullScreen) {
+      this.restoreOrientationDisplay();
+      return;
+    }
     const mainWindow = getAbilityContext()?.windowStage?.getMainWindowSync();
     if (mainWindow === undefined) {
       return;
     }
-    // 状态立即更新（按钮图标即时切换），并作为“是否真的改过方向”的恢复依据。
-    this.landscapeFullScreen = enabled;
-    // 退出横屏全屏时恢复 UNSPECIFIED（由系统决定/跟随自动旋转），不再锁死 PORTRAIT。
-    mainWindow.setPreferredOrientation(enabled ? window.Orientation.LANDSCAPE : window.Orientation.UNSPECIFIED)
-      .then((): Promise<void> => mainWindow.setWindowSystemBarEnable(
-        enabled ? [] : ['status', 'navigation']))
-      .catch((_error: Object): void => {
-      });
+    this.landscapeFullScreen = true;
+    videoFullscreen.enter(new HarmonyVideoFullscreenTarget(mainWindow), window.Orientation.LANDSCAPE)
+      .catch((_error: Object): void => {});
   }
 
-  // 离开视频页时仅当确实进入过横屏全屏才恢复方向与系统栏；
-  // 全程 fire-and-forget，不阻塞页面退出，也不会像旧 PORTRAIT 那样把整个应用锁成竖屏。
   private restoreOrientationDisplay(): void {
     if (!this.landscapeFullScreen) {
       return;
     }
     this.landscapeFullScreen = false;
-    const mainWindow = getAbilityContext()?.windowStage?.getMainWindowSync();
-    if (mainWindow === undefined) {
-      return;
-    }
-    mainWindow.setPreferredOrientation(window.Orientation.UNSPECIFIED)
-      .then((): Promise<void> => mainWindow.setWindowSystemBarEnable(['status', 'navigation']))
-      .catch((_error: Object): void => {
-      });
+    videoFullscreen.exit().catch((_error: Object): void => {});
   }
 
   private closePlayer(): void {
@@ -314,11 +314,6 @@ export struct VideoPlaybackPage {
     this.controller = new VideoPlaybackController(sourceResolver, player, (state: VideoPlaybackPageViewState): void => {
       const previousPhase = this.viewState.playback.phase;
       this.viewState = state;
-      // seek 提交完成（控制器已写回目标位置）：释放进度条本地状态，恢复跟随真实播放进度。
-      if (this.pendingSeekTargetMs !== undefined && state.playback.positionMs === this.pendingSeekTargetMs) {
-        this.pendingSeekTargetMs = undefined;
-        this.scrubPositionMs = undefined;
-      }
       if (state.playback.phase === VideoPlaybackPhase.PLAYING) {
         if (previousPhase !== VideoPlaybackPhase.PLAYING) {
           this.scheduleControlsHide();
@@ -342,6 +337,9 @@ export struct VideoPlaybackPage {
   }
 
   private releaseController(): void {
+    this.seekInteractionId += 1;
+    this.scrubPositionMs = undefined;
+    this.lastSeekClickTargetMs = -1;
     this.controller?.deactivate();
     this.controller = undefined;
   }

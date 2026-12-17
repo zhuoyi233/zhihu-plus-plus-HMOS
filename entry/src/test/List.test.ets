@@ -80,6 +80,7 @@ import phoneLoginFlowTest from './PhoneLoginFlow.test';
 import creationPublishRepositoryTest from './CreationPublishRepository.test';
 import defaultCreationPublishRepositoryTest from './DefaultCreationPublishRepository.test';
 import videoPlaybackStateTest from './VideoPlaybackState.test';
+import videoFullscreenControllerTest from './VideoFullscreenController.test';
 import videoPlaybackControllerTest from './VideoPlaybackController.test';
 import api26VideoPlayerAdapterTest from './Api26VideoPlayerAdapter.test';
 import videoRepositoryTest from './VideoRepository.test';
@@ -206,6 +207,7 @@ export default function testsuite(): void {
   creationPublishRepositoryTest();
   defaultCreationPublishRepositoryTest();
   videoPlaybackStateTest();
+  videoFullscreenControllerTest();
   videoPlaybackControllerTest();
   api26VideoPlayerAdapterTest();
   videoRepositoryTest();
