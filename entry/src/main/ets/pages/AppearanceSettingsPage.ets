@@ -1388,6 +1388,7 @@ export struct AppearanceSettingsPage {
     AppStorage.setOrCreate('answerSwitchStyle', value.answerSwitchStyle);
     AppStorage.setOrCreate('hotCommentPreviewCount', value.hotCommentPreviewCount);
     AppStorage.setOrCreate('preloadOptimization', value.preloadOptimization);
+    AppStorage.setOrCreate('preloadCacheBudget', value.preloadCacheBudget);
     void this.store?.saveExperiencePreferences(value).then((): void => {
       this.statusMessage = '';
     }).catch((_error: Object): void => {
