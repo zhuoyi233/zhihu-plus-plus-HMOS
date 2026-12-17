@@ -1,5 +1,6 @@
 import { DEFAULT_THEME_COLOR, PeopleContentSection, themeColorContainerColor } from 'data';
-import { TopBarGlassPill } from './components/TopBarContent';
+import { HarmonyOSCapabilities } from '../common/platform/HarmonyOSCapabilities';
+import { materialCanvas } from './components/MaterialCanvas';
 import { peopleTitleText, PeopleTitleState } from './PeopleTitleBar';
 import { PeopleTabsLayout, PeopleTabsState, peopleTabsInTitleBar, requestPeopleSection,
   resolvePeopleTabsLayout } from './PeopleContentTabsState';
@@ -56,34 +57,44 @@ export struct PeopleContentTabs {
     .scrollBar(BarState.Off)
   }
 
-  build() {
+  private capsuleId(): string {
     if (this.presentation === 'floating') {
-      Row() {
-        TopBarGlassPill({
-          content: (): void => this.tabs(),
-          widthVp: this.layout().width,
-          heightVp: this.layout().height,
-          interactive: false,
-          contentPadding: { left: 4, right: 4, top: 4, bottom: 4 },
-          elementId: 'people_content_floating_capsule',
-          label: '个人主页内容栏目'
-        })
-      }
-      .width(this.layout().width)
-      .height(this.layout().height)
-      .borderRadius(this.layout().height / 2)
-      // 材质降级或模拟器无法采样时，也不能让下方正文与栏目文字叠在一起。
-      .backgroundColor($r('app.color.immersive_title_background'))
-    } else {
-      Row() { this.tabs() }
-        .width(this.layout().width)
-        .height(this.layout().height)
-        .padding(4)
-        .borderRadius(this.layout().height / 2)
-        // 顶栏已经提供渐变模糊，此处只画分段轮廓，不再叠一层采样材质。
-        .backgroundColor(this.presentation === 'title' ? $r('app.color.surface_background') : Color.Transparent)
-        .id(this.presentation === 'title' ? 'people_content_title_capsule' : 'people_content_inline_capsule')
+      return 'people_content_floating_capsule';
     }
+    if (this.presentation === 'title') {
+      return 'people_content_title_capsule';
+    }
+    return 'people_content_inline_capsule';
+  }
+
+  build() {
+    // 资料下方、窄窗悬浮与宽窗顶栏统一使用沉浸光感玻璃胶囊：
+    // 复用详情页/评论输入栏同款 HDS 材质画布，不支持沉浸材质的设备退回组件模糊 + 半透明底，
+    // 避免呈现纯透明无玻璃质感或被实色底遮挡材质采样。
+    Stack({ alignContent: Alignment.Center }) {
+      if (HarmonyOSCapabilities.supportsImmersiveMaterial()) {
+        materialCanvas(this.layout().width + 48, this.layout().height)
+      } else {
+        Row()
+          .width('100%')
+          .height(this.layout().height)
+          .backgroundColor($r('app.color.root_chrome_glass_background'))
+          .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THIN)
+      }
+      Row() {
+        this.tabs()
+      }
+      .width('100%')
+      .height(this.layout().height)
+      .padding(4)
+      .alignItems(VerticalAlign.Center)
+    }
+    .id(this.capsuleId())
+    .width(this.layout().width)
+    .height(this.layout().height)
+    .borderRadius(this.layout().height / 2)
+    .clip(true)
+    .accessibilityText('个人主页内容栏目')
   }
 }
 
