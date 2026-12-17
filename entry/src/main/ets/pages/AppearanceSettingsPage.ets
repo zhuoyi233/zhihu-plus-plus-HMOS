@@ -384,10 +384,13 @@ export struct AppearanceSettingsPage {
               (index: number): void => this.updateExperienceString('preloadOptimization', preloadOptimizationFromIndex(index)))
             Divider().color($r('app.color.divider_color'))
             this.selectSetting('缓存上限', PRELOAD_CACHE_BUDGET_DESCRIPTION,
-              preloadCacheBudgetLabel(this.preloadCacheBudget), preloadCacheBudgetOptions(),
-              preloadCacheBudgetIndex(this.preloadCacheBudget), 'appearance_preload_cache_budget',
+              (): string => this.preloadOptimization === PreloadOptimizationMode.ON
+                ? preloadCacheBudgetLabel(this.preloadCacheBudget) : '关闭',
+              preloadCacheBudgetOptions(),
+              (): number => preloadCacheBudgetIndex(this.preloadCacheBudget), 'appearance_preload_cache_budget',
               (index: number): void => this.updateExperienceString('preloadCacheBudget',
-                preloadCacheBudgetFromIndex(index)))
+                preloadCacheBudgetFromIndex(index)),
+              (): boolean => this.preloadOptimization === PreloadOptimizationMode.ON)
             Divider().color($r('app.color.divider_color'))
             this.selectSetting('热评条数', HOT_COMMENT_COUNT_DESCRIPTION,
               hotCommentCountLabel(this.hotCommentPreviewCount), hotCommentCountOptions(),
@@ -914,8 +917,9 @@ export struct AppearanceSettingsPage {
   }
 
   @Builder
-  private selectSetting(title: string, description: string, value: string, options: SelectOption[], selected: number,
-    testId: string, onSelect: (index: number) => void) {
+  private selectSetting(title: string, description: string, value: string | (() => string), options: SelectOption[],
+    selected: number | (() => number), testId: string, onSelect: (index: number) => void,
+    isEnabled: () => boolean = (): boolean => true) {
     Row({ space: $r('app.float.spacing_medium') }) {
       Column({ space: $r('app.float.spacing_xsmall') }) {
         Text(title)
@@ -931,16 +935,18 @@ export struct AppearanceSettingsPage {
       .layoutWeight(1)
       Select(options)
         .id(testId)
-        .selected(selected)
-        .value(value)
+        .selected(typeof selected === 'function' ? selected() : selected)
+        .value(typeof value === 'function' ? value() : value)
         .fontColor($r('app.color.primary_text'))
         .selectedOptionFontColor(this.resolvedThemeColor)
         .constraintSize({ maxWidth: 160 })
+        .enabled(isEnabled())
         .onSelect((index: number): void => onSelect(index))
     }
     .width('100%')
     .padding($r('app.float.card_padding'))
     .alignItems(VerticalAlign.Center)
+    .opacity(isEnabled() ? 1 : 0.5)
   }
 
   @Builder
