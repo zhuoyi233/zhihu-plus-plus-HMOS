@@ -60,6 +60,7 @@ import {
   pinTopContentInsetVp
 } from './PinDetailLayout';
 import { pinMetaText } from './PinMetaText';
+import { destinationScrollKey } from './DestinationScrollRegistry';
 import {
   emptyPinBlockDialogView,
   PinBlockDialogKind,
@@ -300,6 +301,7 @@ export struct PinDetailPage {
       // 与回答/文章页共用正文列表：作者区随正文滚动，首屏为悬浮 HDS 顶栏让位。
       NativeContentDocument({
         html: pin.contentHtml,
+        scrollBindingKey: destinationScrollKey(AppDestinationName.PIN, this.contentId),
         emptyMessage: '这条想法暂时没有正文',
         readingLayout: true,
         topInsetVp: pinTopContentInsetVp(this.statusBarHeightVp),
@@ -580,7 +582,7 @@ export struct PinDetailPage {
     const payload: ShareTextPayload = {
       kind: SharePayloadKind.TEXT,
       title: '想法',
-      summary: '来自知乎++的受信想法链接',
+      summary: '来自知乎Plus的受信想法链接',
       contentUrl: pin.url,
       thumbnailUrl: /^https:\/\/(?:pic|pica|picx|pic[0-9]+)\.zhimg\.com\//.test(avatarUrl) ? avatarUrl : undefined
     };
