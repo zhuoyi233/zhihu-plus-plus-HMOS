@@ -107,7 +107,7 @@ export struct FollowingFeedPage {
       .width('100%')
     }
     .width('100%')
-    .padding($r('app.float.card_padding'))
+    .padding({ left: 20, right: 20, top: 12, bottom: 12 })
   }
 
   build() {
