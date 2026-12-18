@@ -13,6 +13,7 @@ import {
   feedFlowItemIndex,
   feedSectionSignature,
   FEED_ESTIMATED_CARD_HEIGHT_VP,
+  FEED_PAGE_HORIZONTAL_PADDING_VP,
   resolveFeedColumnSpec
 } from './FeedWaterfallLayout';
 import { FeedAnchorRestorer } from './FeedColumnAnchorRestore';
@@ -46,7 +47,8 @@ import {
   FeedColumnMode,
   FeedItem,
   FeedTargetKind,
-  isNativeDailyStoryEnabled
+  isNativeDailyStoryEnabled,
+  zhihuVerbActionText
 } from 'data';
 import {
   BlockingActionContext,
@@ -390,22 +392,25 @@ export struct ChannelFeedPage {
           .fontSize($r('app.float.secondary_font_size'))
           .fontColor($r('app.color.secondary_text'))
           .width('100%')
+          .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
       }
       if (this.pendingUserBlock !== undefined) {
-        this.userBlockDialog()
+        Column() { this.userBlockDialog() }
+          .width('100%')
+          .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
       }
       if (this.keywordBlockVisible) {
-        this.keywordBlockDialog()
+        Column() { this.keywordBlockDialog() }
+          .width('100%')
+          .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
       }
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%')
       .height('100%')
-      // 覆盖式顶栏：容器不设 top padding，滚动视口一直延伸到屏幕顶，卡片滚起来后
-      // 穿过玻璃标题栏形成沉浸光感；首屏起始位置由首个瀑布流分组的上边距让位。
+      // 覆盖式顶栏且允许顶部插槽（如关注推荐头像行）铺满屏幕边缘：
+      // 容器不设左右与顶部 padding，内容区左右边距由 WaterFlow 非首组 margin 统一承担。
       .padding({
-        left: $r('app.float.page_padding'),
-        right: $r('app.float.page_padding'),
         bottom: $r('app.float.page_padding')
       })
       .onAreaChange((_oldValue: Area, area: Area): void => {
@@ -513,20 +518,25 @@ export struct ChannelFeedPage {
 
   @Builder
   private centeredStatus(message: string, retry: boolean) {
-    AppPageStatusPanel({
-      kind: retry ? AppPageStatusKind.ERROR : AppPageStatusKind.LOADING,
-      message: message,
-      testId: `channel_${this.source}_status`,
-      actionLabel: retry ? (this.requiresLogin ? '去登录' : '重新加载') : '',
-      actionId: this.requiresLogin ? `channel_${this.source}_login` : `channel_${this.source}_retry`,
-      onAction: (): void => {
-        if (this.requiresLogin) {
-          this.navigate({ name: AppDestinationName.LOGIN });
-          return;
+    Column() {
+      AppPageStatusPanel({
+        kind: retry ? AppPageStatusKind.ERROR : AppPageStatusKind.LOADING,
+        message: message,
+        testId: `channel_${this.source}_status`,
+        actionLabel: retry ? (this.requiresLogin ? '去登录' : '重新加载') : '',
+        actionId: this.requiresLogin ? `channel_${this.source}_login` : `channel_${this.source}_retry`,
+        onAction: (): void => {
+          if (this.requiresLogin) {
+            this.navigate({ name: AppDestinationName.LOGIN });
+            return;
+          }
+          this.controller?.retry();
         }
-        this.controller?.retry();
-      }
-    });
+      });
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
   }
 
   @Builder
@@ -953,29 +963,33 @@ export struct ChannelFeedPage {
 
   @Builder
   private channelErrorBanner() {
-    Row({ space: $r('app.float.spacing_small') }) {
-      Text(this.errorMessage)
-        .fontSize($r('app.float.secondary_font_size'))
-        .fontColor($r('app.color.secondary_text'))
-        .layoutWeight(1)
-      if (this.requiresLogin) {
-        Button('去登录')
-          .backgroundColor(this.resolvedThemeColor)
-          .fontColor(onThemeColor(this.resolvedThemeColor))
-          .id(`channel_${this.source}_login`)
-          .onClick(() => this.navigate({ name: AppDestinationName.LOGIN }))
-      } else {
-        Button('重试')
-          .backgroundColor(this.resolvedThemeColor)
-          .fontColor(onThemeColor(this.resolvedThemeColor))
-          .id(`channel_${this.source}_retry_more`)
-          .onClick(() => this.controller?.retry())
+    Column() {
+      Row({ space: $r('app.float.spacing_small') }) {
+        Text(this.errorMessage)
+          .fontSize($r('app.float.secondary_font_size'))
+          .fontColor($r('app.color.secondary_text'))
+          .layoutWeight(1)
+        if (this.requiresLogin) {
+          Button('去登录')
+            .backgroundColor(this.resolvedThemeColor)
+            .fontColor(onThemeColor(this.resolvedThemeColor))
+            .id(`channel_${this.source}_login`)
+            .onClick(() => this.navigate({ name: AppDestinationName.LOGIN }))
+        } else {
+          Button('重试')
+            .backgroundColor(this.resolvedThemeColor)
+            .fontColor(onThemeColor(this.resolvedThemeColor))
+            .id(`channel_${this.source}_retry_more`)
+            .onClick(() => this.controller?.retry())
+        }
       }
+      .width('100%')
+      .padding($r('app.float.spacing_small'))
+      .borderRadius($r('app.float.card_radius'))
+      .backgroundColor($r('app.color.surface_background'))
     }
     .width('100%')
-    .padding($r('app.float.spacing_small'))
-    .borderRadius($r('app.float.card_radius'))
-    .backgroundColor($r('app.color.surface_background'))
+    .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
   }
 
   private usesCardSurface(): boolean {
@@ -1133,7 +1147,7 @@ export struct ChannelFeedPage {
     this.flowLayout = buildFeedFlowLayout(
       this.items.map((item: ChannelFeedItem): string => channelFeedItemIdentity(item)),
       this.items.map((item: ChannelFeedItem): string => item.kind === ChannelFeedItemKind.DAILY_STORY ? item.story.date : ''),
-      spec.columns, leading, this.loadingMore, gap);
+      spec.columns, leading, this.loadingMore, gap, FEED_PAGE_HORIZONTAL_PADDING_VP);
     this.spliceSectionsIfNeeded();
     this.applyRenderItems();
     if (anchorItemIndex >= 0) {
@@ -1217,6 +1231,10 @@ export function channelActionLabel(item: FeedItem, source: ChannelFeedSource): s
   const actionText = item.actionText?.trim() ?? '';
   if (actionText.length > 0) {
     return actionText;
+  }
+  const verbAction = zhihuVerbActionText(item.verb);
+  if (verbAction !== undefined) {
+    return verbAction;
   }
   if (source === ChannelFeedSource.FOLLOWING) {
     return '关注动态';

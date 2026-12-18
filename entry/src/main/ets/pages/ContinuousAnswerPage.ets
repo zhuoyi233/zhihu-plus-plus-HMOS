@@ -1839,9 +1839,12 @@ export struct ContinuousAnswerPage {
 
   // ---------- 渲染 ----------
 
-  /** 当前顶部让位（vp）：位置捕获/恢复的阅读线随沉浸态切换。 */
+  /** 当前顶部让位（vp）：位置捕获/恢复的阅读线随沉浸态与实际状态栏高度切换。 */
   private topInsetVp(): number {
-    return this.detailImmersiveActive ? 56 : CONTINUOUS_TOP_INSET_VP;
+    if (this.detailImmersiveActive) {
+      return Math.max(56, this.statusBarHeightVp);
+    }
+    return Math.max(CONTINUOUS_TOP_INSET_VP, this.statusBarHeightVp + ROOT_TITLE_BAR_CONTENT_HEIGHT);
   }
 
   private titleBarBlurHeightVp(): number {

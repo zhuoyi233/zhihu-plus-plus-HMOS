@@ -1,3 +1,4 @@
+import { FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP } from './AppPageChrome';
 import { CenteredOverlayDialog } from './CenteredOverlayDialog';
 import {
   buildFlowListSections,
@@ -17,6 +18,7 @@ import {
   CollectionRepository,
   CollectionSummary,
   DEFAULT_THEME_COLOR,
+  FeedCardStyle,
   LoginSessionGateway
 } from 'data';
 import {
@@ -51,6 +53,7 @@ export struct CollectionPage {
   @StorageProp('bottomRectHeight') private bottomRectHeightVp: number = 0;
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   @StorageProp('systemFontSizeScale') @Watch('onLayoutDriverChanged') private systemFontSizeScale: number = 1;
+  @StorageProp('feedCardStyle') @Watch('onLayoutDriverChanged') private feedCardStyle: string = FeedCardStyle.DIVIDER;
   @State @Watch('onLayoutDriverChanged') private pageWidthVp: number = 0;
   private readonly flowSource: FlowListSource = new FlowListSource();
   @State private flowSections: WaterFlowSections = new WaterFlowSections();
@@ -76,7 +79,7 @@ export struct CollectionPage {
       entries.push(flowListChrome('collections_load_more', 'footer'));
     }
     this.flowSource.replace(entries);
-    const gap = 10;
+    const gap = this.wideSpec().columns > 1 || this.usesCardSurface() ? 10 : 0;
     this.flowSections.splice(0, this.flowSections.length(),
       buildFlowListSections(entries, this.wideSpec().columns, gap));
   }
@@ -278,6 +281,10 @@ export struct CollectionPage {
     .height('100%')
   }
 
+  private usesCardSurface(): boolean {
+    return this.feedCardStyle === FeedCardStyle.CARD;
+  }
+
   @Builder
   private collectionCard(collection: CollectionSummary) {
     Column({ space: $r('app.float.spacing_small') }) {
@@ -322,9 +329,19 @@ export struct CollectionPage {
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
-    .padding($r('app.float.card_padding'))
-    .borderRadius($r('app.float.card_radius'))
-    .backgroundColor($r('app.color.card_background'))
+    .padding({
+      left: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      right: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      top: $r('app.float.card_padding'),
+      bottom: $r('app.float.card_padding')
+    })
+    .borderRadius(this.usesCardSurface() ? $r('app.float.card_radius') : 0)
+    .backgroundColor(this.usesCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+    .border({
+      width: { bottom: !this.usesCardSurface() ? 1 : 0 },
+      color: $r('app.color.divider_color'),
+      radius: this.usesCardSurface() ? $r('app.float.card_radius') : 0
+    })
     .enabled(!this.busy)
     .onClick((): void => this.openCollection(collection))
   }

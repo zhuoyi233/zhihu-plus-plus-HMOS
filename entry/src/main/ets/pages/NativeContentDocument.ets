@@ -463,6 +463,8 @@ export struct NativeContentDocument {
   scrollBindingKey: string = '';
   /** 内容段列数：≤1 时全部单列，视觉与原列表等价。 */
   @Prop @Watch('onFlowLayoutInvalidated') documentFlowColumns: number = 1;
+  /** 内容段是否采用卡片表面：false 且单列时走分割线紧凑行距（rowsGap=0）。 */
+  @Prop @Watch('onFlowLayoutInvalidated') documentFlowCardSurface: boolean = true;
   /** 条目稳定身份键（回答卡用 feedItemIdentity）。 */
   documentFlowKey?: (item: Object) => string;
   @BuilderParam documentFlowItem: (item: Object) => void = this.emptyFooter;
@@ -624,20 +626,21 @@ export struct NativeContentDocument {
     const trailingCount = (this.contentNotice.length > 0 ? 1 : 0)
       + (this.showContentEndMarker && !this.empty ? 1 : 0) + 1;
     const sections: SectionOptions[] = [];
-    if (flowColumns <= 1) {
-      // 单列：与原列表逐条线性排布等价；间距全部由 rowsGap 承担。
+    if (flowTotal === 0 || (flowColumns <= 1 && this.documentFlowCardSurface)) {
+      // 单列卡片或无列表段：与原列表逐条线性排布等价；间距全部由 rowsGap 承担。
       sections.push({
         itemsCount: leadingCount + flowTotal + trailingCount,
         crossCount: 1,
         rowsGap: spacing
       });
     } else {
+      const flowRowGap = flowColumns > 1 || this.documentFlowCardSurface ? spacing : 0;
       sections.push({ itemsCount: leadingCount, crossCount: 1, rowsGap: spacing });
       sections.push({
         itemsCount: flowTotal,
         crossCount: flowColumns,
-        rowsGap: spacing,
-        columnsGap: FEED_COLUMN_GAP_VP,
+        rowsGap: flowRowGap,
+        columnsGap: flowColumns > 1 ? FEED_COLUMN_GAP_VP : 0,
         margin: { top: spacing }
       });
       sections.push({
@@ -1110,9 +1113,10 @@ export struct NativeContentDocument {
               .alignItems(this.bodyMaxWidthVp > 0 ? HorizontalAlign.Center : HorizontalAlign.Start)
           }
           .width('100%')
-          // 段间距由 sections 的 rowsGap 承担（等价原列表 space），这里仅补足信息头与
-          // 正文之间的留白；大段间距偏好不被压缩。
-          .padding({ top: this.topInsetVp, bottom: this.readingLayout ? Math.max(0, 24 - this.blockSpacing()) : 0 })
+          // 段间距由 sections 的 rowsGap 承担（等价原列表 space），这里把首屏呼吸留白（16vp）
+          // 与顶栏让位一起放进首个条目而非 WaterFlow 自身 top padding，避免大圆角/沉浸顶栏下
+          // 滚动正文在视口顶端被提前裁切。
+          .padding({ top: this.topInsetVp + 16, bottom: this.readingLayout ? Math.max(0, 24 - this.blockSpacing()) : 0 })
           .onAreaChange((_oldArea: Area, newArea: Area): void => {
             this.reportChromeHeight('header', newArea);
             this.headerHasLayout = Number(newArea.width) > 0 && Number(newArea.height) > 0;
@@ -1218,8 +1222,7 @@ export struct NativeContentDocument {
         .scrollBar(BarState.Off)
         .padding({
           left: this.documentHorizontalPaddingVp(),
-          right: this.documentHorizontalPaddingVp(),
-          top: 16
+          right: this.documentHorizontalPaddingVp()
         })
         // 末尾避让随正文滚动，避免底部 padding 压缩视口、在悬浮操作栏下方形成固定留白。
         .contentEndOffset(this.bottomInsetVp)

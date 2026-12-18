@@ -263,6 +263,9 @@ export struct AppShell {
   // （标题栏点选写 tick，关注页滑动写 index），@Consume 在 HdsTabs 树下实测不链接。
   @StorageProp('followingSelectedTabIndex') @Watch('refreshTabScrollerBindings')
   private followingTitleSelectedIndex: number = 0;
+  /** 关注页 Swiper 连续滑动进度（0=推荐、1=动态）：实时驱动顶栏下划线随手势平滑移动。 */
+  @StorageProp('followingTabProgress') private followingTabProgress: number = 0;
+  @State private followingSwitcherInnerWidthVp: number = 168;
   @StorageProp('dailyViewingDate') private dailyViewingDate: string = '';
   // 每个页签各有一套 HdsNavigation 顶栏，只绑定该页签自己的滚动容器：
   // 滚动模糊状态因此按页签隔离，切页签不会继承上一页的模糊。
@@ -869,7 +872,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.QUESTION) {
       HdsNavDestination() {
@@ -899,7 +903,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.ANSWER) {
       HdsNavDestination() {
@@ -932,7 +937,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.ARTICLE) {
       HdsNavDestination() {
@@ -963,7 +969,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.VIDEO) {
       HdsNavDestination() {
@@ -1075,7 +1082,8 @@ export struct AppShell {
           divider: { showType: DividerShowType.OFF }
         } })
       .bindToScrollable(this.destinationScrollerBinding(destination.name, destination.id))
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.PIN) {
       HdsNavDestination() {
@@ -1098,7 +1106,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.COLLECTIONS) {
       HdsNavDestination() {
@@ -1280,7 +1289,8 @@ export struct AppShell {
         }
         return false;
       })
-      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.BOTTOM])
+      .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .backgroundColor($r('app.color.page_background'))
     } else if (destination.name === AppDestinationName.DATABASE_PROBE) {
       HdsNavDestination() {
@@ -1657,7 +1667,12 @@ export struct AppShell {
   /** 原生 HDS 菜单负责测量操作宽度，标题不再手动预留返回键或空白动作区。 */
   private titleMenuItem(icon: Resource, id: string, label: string, action: () => void,
     enabled: boolean = true): HdsNavigationMenuItemOptions {
-    return { content: { icon: new SymbolGlyphModifier(icon), componentId: id, label: label,
+    // 显式指定 SymbolGlyphModifier 前景色为 primary_text，避免深色模式下沿用系统默认深色
+    // 导致顶栏右上角图标与深色背景/材质对比不足。
+    const glyph: SymbolGlyphModifier = new SymbolGlyphModifier(icon)
+      .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      .fontColor([$r('app.color.primary_text')]);
+    return { content: { icon: glyph, componentId: id, label: label,
       isEnabled: enabled, action: action } };
   }
 
@@ -1874,37 +1889,69 @@ export struct AppShell {
 
   @Builder
   private followingSwitcherContent() {
-    Row() {
-      this.followingTitleTabItem('推荐', 0)
-      this.followingTitleTabItem('动态', 1)
-    }
-    .width('100%')
-    .height(TOP_BAR_SEARCH_PILL_HEIGHT_VP)
-    .alignItems(VerticalAlign.Center)
-  }
+    Stack({ alignContent: Alignment.BottomStart }) {
+      Row() {
+        this.followingTitleTabItem('推荐', 0)
+        this.followingTitleTabItem('动态', 1)
+      }
+      .width('100%')
+      .height(TOP_BAR_SEARCH_PILL_HEIGHT_VP)
+      .alignItems(VerticalAlign.Center)
 
-  // 关注子页签：鸿蒙规范的文字页签（选中加重 + 短下划线指示条），
-  // 点选经 AppStorage 广播给关注页 Swiper。
-  @Builder
-  private followingTitleTabItem(title: string, index: number) {
-    Column({ space: 4 }) {
-      Text(title)
-        .fontSize(16)
-        .fontWeight(this.followingTitleSelectedIndex === index ? FontWeight.Medium : FontWeight.Regular)
-        .fontColor(this.followingTitleSelectedIndex === index
-          ? $r('app.color.primary_text')
-          : $r('app.color.secondary_text'))
+      // 独立滑动指示条：跟随关注页 Swiper 的连续进度实时平移，不再在两标签间硬切。
       Row()
-        .width(this.followingTitleSelectedIndex === index ? 24 : 0)
+        .id('following_titlebar_indicator')
+        .width(24)
         .height(3)
         .borderRadius(1.5)
         .backgroundColor(this.resolvedThemeColor)
-        .animation({ duration: 250, curve: Curve.EaseInOut })
+        .margin({ bottom: 4 })
+        .translate({ x: this.followingIndicatorOffsetX() })
+        .hitTestBehavior(HitTestMode.None)
+    }
+    .width('100%')
+    .height(TOP_BAR_SEARCH_PILL_HEIGHT_VP)
+    .onAreaChange((_oldArea: Area, area: Area): void => {
+      const width = Number(area.width);
+      if (Number.isFinite(width) && width > 0 && Math.abs(width - this.followingSwitcherInnerWidthVp) > 0.5) {
+        this.followingSwitcherInnerWidthVp = width;
+      }
+    })
+  }
+
+  private followingIndicatorOffsetX(): number {
+    const progress = Number.isFinite(this.followingTabProgress)
+      ? Math.max(0, Math.min(1, this.followingTabProgress))
+      : (this.followingTitleSelectedIndex === 1 ? 1 : 0);
+    const tabWidth = this.followingSwitcherInnerWidthVp / 2;
+    return (tabWidth - 24) / 2 + progress * tabWidth;
+  }
+
+  private followingVisualSelectedIndex(): number {
+    if (Number.isFinite(this.followingTabProgress)) {
+      return this.followingTabProgress >= 0.5 ? 1 : 0;
+    }
+    return this.followingTitleSelectedIndex === 1 ? 1 : 0;
+  }
+
+  // 关注子页签：鸿蒙规范的文字页签（选中加重 + 底部跟随滑动的下划线指示条），
+  // 点选经 AppStorage 广播给关注页 Swiper。
+  @Builder
+  private followingTitleTabItem(title: string, index: number) {
+    Row() {
+      Text(title)
+        .fontSize(16)
+        .fontWeight(this.followingVisualSelectedIndex() === index ? FontWeight.Medium : FontWeight.Regular)
+        .fontColor(this.followingVisualSelectedIndex() === index
+          ? $r('app.color.primary_text')
+          : $r('app.color.secondary_text'))
     }
       .id(`following_titlebar_tab_${index}`)
       .layoutWeight(1)
       .height(40)
+      .padding({ bottom: 4 })
       .justifyContent(FlexAlign.Center)
+      .alignItems(VerticalAlign.Center)
       .accessibilityText(`切换到${title}`)
       .onClick((): void => this.selectFollowingTitleBarTab(index))
   }

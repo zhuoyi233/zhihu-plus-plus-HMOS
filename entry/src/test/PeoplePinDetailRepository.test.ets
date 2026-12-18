@@ -346,6 +346,22 @@ export default function peoplePinDetailRepositoryTest(): void {
       expect(page.items[1].voteupCount).assertEqual(14);
       expect(page.cursor.isEnd).assertTrue();
     });
+
+    it('decodesPeopleActivityActionTextFromExplicitFieldAndVerb', 0, () => {
+      const json = '{"data":[' +
+        '{"id":"1","type":"feed","action_text":"赞同了回答","target":{"id":"101","type":"answer",' +
+        '"question":{"id":"10","title":"问题A"},"excerpt":"摘要A","voteup_count":1,"comment_count":0}},' +
+        '{"id":"2","type":"feed","verb":"MEMBER_CREATE_ARTICLE","target":{"id":"102","type":"article",' +
+        '"title":"文章B","excerpt":"摘要B","voteup_count":2,"comment_count":1}},' +
+        '{"id":"3","type":"feed","verb":"MEMBER_CREATE_PIN","target":{"id":"103","type":"pin",' +
+        '"excerpt_title":"想法C","like_count":3,"comment_count":0}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(3);
+      expect(page.items[0].actionText).assertEqual('赞同了回答');
+      expect(page.items[1].actionText).assertEqual('发表了文章');
+      expect(page.items[2].actionText).assertEqual('发布了想法');
+    });
   });
 }
 
