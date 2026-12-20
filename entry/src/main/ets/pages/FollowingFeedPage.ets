@@ -81,33 +81,38 @@ export struct FollowingFeedPage {
 
   @Builder
   private timelineTopContent() {
-    Column({ space: 8 }) {
-      Row({ space: 8 }) {
-        Text('动态排序')
-          .fontSize($r('app.float.secondary_font_size'))
-          .fontColor($r('app.color.secondary_text'))
-          .layoutWeight(1)
-        Button('默认', { type: ButtonType.Capsule })
-          .id('following_sort_default')
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .fontSize($r('app.float.secondary_font_size'))
-          .backgroundColor(!this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
-          .fontColor(!this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
-          .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', false); })
-        Button('按时间', { type: ButtonType.Capsule })
-          .id('following_sort_time')
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .fontSize($r('app.float.secondary_font_size'))
-          .backgroundColor(this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
-          .fontColor(this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
-          .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', true); })
+    Column() {
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          Text('动态排序')
+            .fontSize($r('app.float.secondary_font_size'))
+            .fontColor($r('app.color.secondary_text'))
+            .layoutWeight(1)
+          Button('默认', { type: ButtonType.Capsule })
+            .id('following_sort_default')
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .fontSize($r('app.float.secondary_font_size'))
+            .backgroundColor(!this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
+            .fontColor(!this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
+            .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', false); })
+          Button('按时间', { type: ButtonType.Capsule })
+            .id('following_sort_time')
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .fontSize($r('app.float.secondary_font_size'))
+            .backgroundColor(this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
+            .fontColor(this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
+            .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', true); })
+        }
+        .width('100%')
       }
       .width('100%')
+      .padding($r('app.float.card_padding'))
     }
     .width('100%')
-    .padding({ left: 20, right: 20, top: 12, bottom: 12 })
+    // 排序栏位于 WaterFlow 首组，不承担分组自带的内容区页边距，这里补回，保持与卡片内容左对齐。
+    .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
   }
 
   build() {
