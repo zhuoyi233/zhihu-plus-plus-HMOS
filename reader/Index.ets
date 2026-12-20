@@ -8,3 +8,4 @@ export * from './src/main/ets/reader/DailyStoryDocument';
 export * from './src/main/ets/reader/ReaderImageSourcePolicy';
 export * from './src/main/ets/reader/ReaderImageBlock';
 export * from './src/main/ets/reader/ReaderImageSizing';
+export * from './src/main/ets/reader/SpeechText';

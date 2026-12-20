@@ -15,6 +15,10 @@
     {
       "name": "pasteboard_read_reason",
       "value": "识别剪贴板中的知乎链接，打开应用时快速跳转到对应内容"
+    },
+    {
+      "name": "keep_background_running_reason",
+      "value": "连续朗读时在后台和锁屏状态下继续播放语音"
     }
   ]
 }

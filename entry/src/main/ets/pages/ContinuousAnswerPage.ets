@@ -15,7 +15,6 @@ import {
   CommentRepository,
   ContentBlockingMatcher,
   ContentBlockingSession,
-  defaultSpeechPreferences,
   ContentDetailKind,
   ContentRepository,
   ContentVoteState,
@@ -69,7 +68,8 @@ import { ContentImagePreview } from './NativeContentDocument';
 import { scrollFeelAdjustedOffset, scrollFeelProfile } from './ReadingTweaks';
 import { preloadService } from './PreloadCenter';
 import { BlockingActionContext, BlockingActionController, BlockingActionPhase, BlockingActionViewState } from './BlockingActionState';
-import { getSpeechPlaybackService, SpeechPlaybackStatus } from '../platform/SpeechPlaybackService';
+import { isReadingItem, startReadingFrom, stopReading } from './ReadingPlayerRuntime';
+import { loadNextPageForReading, ReadingContentKind, ReadingQueueItem, ReadingQueueSourceMatch } from './ReadingQueue';
 import { contentDetailErrorMessage, LoadedContentDetail, recordContentOpen } from './ContentDetailState';
 import { formatContentDateTime } from './ContentDetailPages';
 import {
@@ -327,8 +327,8 @@ export struct ContinuousAnswerPage {
   @State private doubleTapAskSheetShown: boolean = false;
   private doubleTapAskAnswerId: string = '';
   private lastBodyDoubleTapAt: number = 0;
-  /** 朗读服务状态 tick（AppStorage 广播）：逐答菜单朗读态随播报状态刷新。 */
-  @StorageProp('speechPlaybackTick') private speechPlaybackTick: number = 0;
+  /** 朗读播放器状态 tick（AppStorage 广播）：逐答菜单朗读态随播报状态刷新。 */
+  @StorageProp('readingPlayerTick') private readingPlayerTick: number = 0;
   /** 账号变更广播（退出/切换登录）：互动弹层与乐观缓存立即失效（计划 §4.4）。 */
   @StorageProp('loginFeedReloadTick') @Watch('onLoginChanged') private loginTick: number = 0;
   /** 屏蔽控制器（rules/history 就绪时创建）：结果经 message toast 反馈。 */
@@ -1581,60 +1581,59 @@ export struct ContinuousAnswerPage {
     }
   }
 
-  // ---------- 逐答朗读（计划 §5：朗读绑定启动时选定的回答，不随滚动换目标、不连播） ----------
+  // ---------- 逐答朗读（从选中的回答开始，滚动不改变播放目标） ----------
 
   private isAnswerSpeaking(answerId: string): boolean {
-    const _tick = this.speechPlaybackTick;
-    const snapshot = getSpeechPlaybackService().getSnapshot();
-    return (snapshot.status === SpeechPlaybackStatus.INITIALIZING ||
-      snapshot.status === SpeechPlaybackStatus.SPEAKING) && snapshot.contentId === answerId;
+    const _tick = this.readingPlayerTick;
+    return isReadingItem(ReadingContentKind.ANSWER, answerId);
   }
 
-  private async toggleAnswerSpeech(answerId: string): Promise<void> {
-    const generation = this.accountGeneration;
-    const service = getSpeechPlaybackService();
-    if (this.isAnswerSpeaking(answerId)) {
-      service.stop();
+  private speechItem(answerId: string): ReadingQueueItem {
+    return {
+      kind: ReadingContentKind.ANSWER,
+      id: answerId,
+      title: this.questionTitle,
+      author: this.authorOf(answerId).name,
+      questionId: this.questionId
+    };
+  }
+
+  /** 取屏蔽过滤和种子定位后的实际顺序，保留问题页传入的排序。 */
+  private speechSource(generation: number): ReadingQueueSourceMatch {
+    const items = (): Array<ReadingQueueItem> =>
+      this.streamIds.map((id: string): ReadingQueueItem => this.speechItem(id));
+    const controller = this.feedController;
+    return {
+      sourceId: `continuous:${this.routeId()}`,
+      items: items(),
+      loader: async (): Promise<Array<ReadingQueueItem>> => {
+        if (controller === undefined || !this.isAccountCurrent(generation)) {
+          return [];
+        }
+        await loadNextPageForReading((): boolean => controller.snapshot().loadingMore || !this.streamBuilt,
+          (): Promise<void> => controller.loadMore());
+        return this.isAccountCurrent(generation) ? items() : [];
+      }
+    };
+  }
+
+  private async toggleAnswerSpeech(answerId: string, singleOnly: boolean): Promise<void> {
+    if (singleOnly && this.isAnswerSpeaking(answerId)) {
+      stopReading();
       this.toast('已停止朗读');
       return;
     }
-    const answer = this.scheduler?.record(answerId)?.answer;
-    if (answer === undefined) {
-      this.toast('正文尚未加载，稍后再试');
-      return;
-    }
-    const context = getAbilityContext();
+    const generation = this.accountGeneration;
     try {
-      const preferences = context === undefined ? defaultSpeechPreferences() :
-        await new AppPreferencesStore(context).loadSpeechPreferences();
-      if (!this.isAccountCurrent(generation)) {
-        return;
-      }
-      const questionTitle = this.questionTitle;
-      const parts: Array<string> = [];
-      if (questionTitle.length > 0) {
-        parts.push(questionTitle);
-      }
-      const author = this.authorOf(answerId);
-      if (author.name.length > 0) {
-        parts.push(`作者 ${author.name}`);
-      }
-      parseZhihuHtml(answer.contentHtml).forEach((block: ReaderBlock): void => {
-        const text = block.text.trim();
-        if (text.length > 0) {
-          parts.push(text);
-        }
+      const failure = await startReadingFrom(this.speechItem(answerId), {
+        singleOnly: singleOnly,
+        source: singleOnly ? undefined : this.speechSource(generation)
       });
-      if (parts.length === 0 && answer.excerpt.trim().length > 0) {
-        parts.push(answer.excerpt.trim());
+      if (this.isAccountCurrent(generation)) {
+        if (failure.length > 0) {
+          this.toast(failure);
+        }
       }
-      await service.speak(answerId, questionTitle.length > 0 ? questionTitle : '连续阅读',
-        parts.join('。\n'), preferences);
-      if (!this.isAccountCurrent(generation)) {
-        return;
-      }
-      const snapshot = service.getSnapshot();
-      this.toast(snapshot.status === SpeechPlaybackStatus.ERROR ? snapshot.message : '已开始朗读');
     } catch (_error) {
       if (this.isAccountCurrent(generation)) {
         this.toast('朗读启动失败，请稍后重试');
@@ -1840,9 +1839,6 @@ export struct ContinuousAnswerPage {
     this.linkCardMetaLoader?.dispose();
     this.linkCardMetaLoader = undefined;
     this.blockingAction = undefined;
-    if (this.isAnswerSpeaking(currentAnswerId)) {
-      getSpeechPlaybackService().stop();
-    }
     if (this.dwellTimer >= 0) {
       clearTimeout(this.dwellTimer);
       this.dwellTimer = -1;
@@ -3006,7 +3002,13 @@ export struct ContinuousAnswerPage {
             {
               value: this.isAnswerSpeaking(row.answerId) ? '停止朗读' : '朗读本回答',
               action: (): void => {
-                void this.toggleAnswerSpeech(row.answerId);
+                void this.toggleAnswerSpeech(row.answerId, true);
+              }
+            },
+            {
+              value: '从本回答开始连续朗读',
+              action: (): void => {
+                void this.toggleAnswerSpeech(row.answerId, false);
               }
             },
             {

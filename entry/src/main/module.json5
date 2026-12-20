@@ -23,6 +23,14 @@
         "name": "ohos.permission.DETECT_GESTURE"
       },
       {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
+        "reason": "$string:keep_background_running_reason",
+        "usedScene": {
+          "abilities": ["EntryAbility"],
+          "when": "always"
+        }
+      },
+      {
         "name": "ohos.permission.READ_PASTEBOARD",
         "reason": "$string:pasteboard_read_reason",
         "usedScene": {
@@ -42,6 +50,8 @@
         "startWindowBackground": "$color:start_window_background",
         "orientation": "auto_rotation_restricted",
         "exported": true,
+        // 连续朗读后台播报：系统朗读控件 TextReader（keepBackgroundRunning）申请 AUDIO_PLAYBACK 长时任务。
+        "backgroundModes": ["audioPlayback"],
         "skills": [
           {
             "entities": [
