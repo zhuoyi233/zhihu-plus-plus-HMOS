@@ -18,10 +18,9 @@ import {
 import {
   copyTextToPasteboard,
   ExportDeliveryOutcome,
-  saveDocumentBytesWithPicker,
+  saveDocumentWithPicker,
   saveImageBufferToGallery,
   shareMarkdownContent,
-  stringToUtf8ArrayBuffer,
   uint8ArrayToArrayBuffer
 } from './ExportFileDelivery';
 import { createArticleExportImageDataUrlResolver } from './ExportImageDownloader';
@@ -72,8 +71,7 @@ export class ArticleExportService {
       }
     );
     const fileName = buildArticleExportFileName(source, 'html');
-    const buffer = stringToUtf8ArrayBuffer(offlineHtml);
-    return await saveDocumentBytesWithPicker(context, fileName, ['HTML 文档|.html'], buffer);
+    return await saveDocumentWithPicker(context, fileName, ['HTML 文档|.html'], offlineHtml);
   }
 
   /** 拉取前 N 条热门评论，构造导出用评论 HTML 片段。 */
@@ -140,7 +138,7 @@ export class ArticleExportService {
     pdfBytes: Uint8Array
   ): Promise<ExportDeliveryOutcome> {
     const fileName = buildArticleExportFileName(source, 'pdf');
-    return await saveDocumentBytesWithPicker(
+    return await saveDocumentWithPicker(
       context,
       fileName,
       ['PDF 文档|.pdf'],

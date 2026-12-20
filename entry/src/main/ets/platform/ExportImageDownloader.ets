@@ -1,11 +1,12 @@
 import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
+import { FORMULA_MAX_SVG_BYTES, anonymousFormulaHeaders, isFormulaSvgResponse, isMathJaxErrorSvg } from 'reader';
 import {
   ARTICLE_EXPORT_IMAGE_MAX_BYTES,
   ARTICLE_EXPORT_IMAGE_MAX_REDIRECTS,
   ARTICLE_EXPORT_IMAGE_TIMEOUT_MS,
   ArticleExportBudgetExceededError,
   ArticleExportImageDataUrlResolver,
-  base64EncodeBytes,
   isSupportedArticleExportImageMimeType,
   resolveArticleExportImageMimeType,
   safeArticleExportUrl
@@ -86,9 +87,18 @@ export async function downloadArticleExportImage(
         maxLimit: safeMaxBytes + 1,
         maxRedirects: 0
       };
+      const formulaHeaders = anonymousFormulaHeaders(currentUrl);
+      if (formulaHeaders !== undefined) {
+        options.header = formulaHeaders;
+        options.maxLimit = Math.min(safeMaxBytes + 1, FORMULA_MAX_SVG_BYTES);
+      }
       const response = await request.request(currentUrl, options);
       const statusCode = Number(response.responseCode);
 
+      // 公式端点应直接返回 SVG，跳转到验证页面时不能把 HTML 当作图片内联。
+      if (formulaHeaders !== undefined && statusCode !== 200) {
+        throw new Error(`公式请求失败：HTTP ${statusCode}`);
+      }
       if (REDIRECT_STATUS_CODES.has(statusCode)) {
         if (visitedUrls.size > ARTICLE_EXPORT_IMAGE_MAX_REDIRECTS) {
           throw new Error('图片下载重定向次数超出限制');
@@ -117,6 +127,13 @@ export async function downloadArticleExportImage(
       }
       const bytes = new Uint8Array(buffer);
       const contentType = findHeaderCaseInsensitive(response.header, 'content-type');
+      if (formulaHeaders !== undefined) {
+        const svg = util.TextDecoder.create('utf-8').decodeToString(bytes);
+        if (!isFormulaSvgResponse(contentType ?? '', svg) || isMathJaxErrorSvg(svg)) {
+          throw new Error('公式响应不是有效的公式图');
+        }
+        return { bytes: bytes, mimeType: 'image/svg+xml' };
+      }
       const mimeType = resolveArticleExportImageMimeType(contentType, currentUrl, bytes);
       if (!isSupportedArticleExportImageMimeType(mimeType)) {
         throw new Error(`不支持的图片类型：${mimeType}`);
@@ -143,6 +160,7 @@ export function createArticleExportImageDataUrlResolver(
     if (totalImageBytes > maxTotalImageBytes) {
       throw new ArticleExportBudgetExceededError();
     }
-    return `data:${downloaded.mimeType};base64,${base64EncodeBytes(downloaded.bytes)}`;
+    const base64 = await new util.Base64Helper().encodeToString(downloaded.bytes);
+    return `data:${downloaded.mimeType};base64,${base64}`;
   };
 }

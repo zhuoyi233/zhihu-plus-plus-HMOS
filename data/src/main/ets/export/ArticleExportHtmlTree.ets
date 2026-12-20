@@ -100,22 +100,11 @@ function escapeHtmlTextNode(text: string): string {
 }
 
 function escapeHtmlAttrValue(text: string): string {
-  let out = '';
-  for (let index = 0; index < text.length; index += 1) {
-    const ch = text.charAt(index);
-    if (ch === '&') {
-      out += '&amp;';
-    } else if (ch === '"') {
-      out += '&quot;';
-    } else if (ch === '<') {
-      out += '&lt;';
-    } else if (ch === '>') {
-      out += '&gt;';
-    } else {
-      out += ch;
-    }
+  // 内联图片的 src 可达数 MB。无特殊字符时直接复用字符串，避免逐字符拼接。
+  if (!/[&"<>]/.test(text)) {
+    return text;
   }
-  return out;
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function decodeNumericCodePoint(codePoint: number): string {

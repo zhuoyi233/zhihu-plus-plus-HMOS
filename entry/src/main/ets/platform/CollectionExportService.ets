@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import {
   buildCollectionExportZipFileName,
   CollectionExportCancelledError,
+  CollectionExportHtmlEntry,
   CollectionExportProgress,
   CollectionRepository,
   ContentRepository,
@@ -12,12 +13,10 @@ import {
   compressFilesToZip,
   ensureDirectory,
   ExportDeliveryOutcome,
-  readSandboxFileToBuffer,
   removeDirectoryBestEffort,
   removeFileBestEffort,
-  saveDocumentBytesWithPicker,
-  stringToUtf8ArrayBuffer,
-  writeBufferToSandboxFile
+  saveDocumentWithPicker,
+  writeHtmlToSandboxFile
 } from './ExportFileDelivery';
 import { createArticleExportImageDataUrlResolver } from './ExportImageDownloader';
 
@@ -73,66 +72,51 @@ export async function runCollectionHtmlZipExport(
     };
   }
 
-  const batch = await exportCollectionHtmlEntries(
-    items,
-    {
-      collectionRepository: request.collectionRepository,
-      contentRepository: request.contentRepository,
-      resolveImageDataUrl: request.includeImages ? createArticleExportImageDataUrlResolver() : undefined
-    },
-    {
-      collectionId: request.collectionId,
-      includeImages: request.includeImages,
-      includeAppAttribution: true,
-      isCancelled: request.isCancelled,
-      onProgress: request.onProgress
-    }
-  );
-
-  if (batch.successCount === 0 || batch.entries.length === 0) {
-    return {
-      isEmpty: false,
-      totalCount: batch.totalCount,
-      successCount: batch.successCount,
-      skippedCount: batch.skippedCount,
-      failedCount: batch.failedCount
-    };
-  }
-
   const timestamp = Date.now();
   const exportRoot = `${request.context.cacheDir}/export`;
   const stagingDir = `${exportRoot}/collection_${timestamp}`;
   const zipFileName = buildCollectionExportZipFileName(collectionTitle, timestamp);
-  const zipPath = `${exportRoot}/${zipFileName}`;
+  const zipPath = `${stagingDir}/${zipFileName}`;
   const writtenFiles: Array<string> = [];
 
   try {
     ensureDirectory(exportRoot);
     ensureDirectory(stagingDir);
-    for (let index = 0; index < batch.entries.length; index += 1) {
-      if (request.isCancelled()) {
-        throw new CollectionExportCancelledError();
+    const batch = await exportCollectionHtmlEntries(items, {
+      contentRepository: request.contentRepository,
+      resolveImageDataUrl: request.includeImages ? createArticleExportImageDataUrlResolver() : undefined,
+      writeEntry: async (entry: CollectionExportHtmlEntry): Promise<void> => {
+        const path = `${stagingDir}/${entry.fileName}`;
+        await writeHtmlToSandboxFile(path, entry.htmlContent);
+        writtenFiles.push(path);
       }
-      const entry = batch.entries[index];
-      const filePath = `${stagingDir}/${entry.fileName}`;
-      writeBufferToSandboxFile(filePath, stringToUtf8ArrayBuffer(entry.htmlContent));
-      writtenFiles.push(filePath);
-    }
-
+    }, {
+      includeImages: request.includeImages,
+      isCancelled: request.isCancelled,
+      onProgress: request.onProgress
+    });
     if (request.isCancelled()) {
       throw new CollectionExportCancelledError();
+    }
+    if (writtenFiles.length === 0) {
+      return {
+        isEmpty: false,
+        totalCount: batch.totalCount,
+        successCount: batch.successCount,
+        skippedCount: batch.skippedCount,
+        failedCount: batch.failedCount
+      };
     }
     await compressFilesToZip(writtenFiles, zipPath);
 
     if (request.isCancelled()) {
       throw new CollectionExportCancelledError();
     }
-    const zipBuffer = readSandboxFileToBuffer(zipPath);
-    const outcome = await saveDocumentBytesWithPicker(
+    const outcome = await saveDocumentWithPicker(
       request.context,
       zipFileName,
       ['ZIP 压缩包|.zip'],
-      zipBuffer
+      { path: zipPath }
     );
     return {
       isEmpty: false,
@@ -147,7 +131,7 @@ export async function runCollectionHtmlZipExport(
     for (let index = 0; index < writtenFiles.length; index += 1) {
       removeFileBestEffort(writtenFiles[index]);
     }
-    removeDirectoryBestEffort(stagingDir);
     removeFileBestEffort(zipPath);
+    removeDirectoryBestEffort(stagingDir);
   }
 }

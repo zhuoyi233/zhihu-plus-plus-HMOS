@@ -102,7 +102,6 @@ export struct CollectionContentPage {
   @State private exportFailedCount: number = 0;
   @State private exportCurrentTitle: string = '';
   @State private exportResultMessage: string = '';
-  private exportCancelled: boolean = false;
   private activeExportCollectionRepo: CollectionRepository | undefined = undefined;
   private activeExportContentRepo: ContentRepository | undefined = undefined;
   private disposed: boolean = false;
@@ -297,7 +296,6 @@ export struct CollectionContentPage {
   }
 
   private cancelActiveCollectionExport(): void {
-    this.exportCancelled = true;
     this.activeExportCollectionRepo?.cancel();
     this.activeExportContentRepo?.cancel();
     this.activeExportCollectionRepo = undefined;
@@ -319,7 +317,8 @@ export struct CollectionContentPage {
       return;
     }
 
-    this.exportCancelled = false;
+    // 每次导出有独立仓库，已取消的请求不能在重试后重新变为有效。
+    const isCancelled = (): boolean => this.disposed || this.activeExportCollectionRepo !== collectionRepo;
     this.activeExportCollectionRepo = collectionRepo;
     this.activeExportContentRepo = contentRepo;
     this.exportPhase = CollectionExportPhase.LOADING;
@@ -341,7 +340,7 @@ export struct CollectionContentPage {
       collectionRepository: collectionRepo,
       contentRepository: contentRepo,
       onProgress: (progress: CollectionExportProgress): void => {
-        if (this.disposed || this.exportCancelled) {
+        if (isCancelled()) {
           return;
         }
         this.exportPhase = CollectionExportPhase.EXPORTING;
@@ -352,10 +351,10 @@ export struct CollectionContentPage {
         this.exportFailedCount = progress.failedCount;
         this.exportCurrentTitle = progress.currentTitle;
       },
-      isCancelled: (): boolean => this.disposed || this.exportCancelled
+      isCancelled: isCancelled
     })
       .then((result: CollectionExportDeliveryResult): void => {
-        if (this.disposed || this.exportCancelled) {
+        if (isCancelled()) {
           return;
         }
         this.activeExportCollectionRepo = undefined;
@@ -388,9 +387,12 @@ export struct CollectionContentPage {
         this.publishTopBar();
       })
       .catch((error: Error): void => {
+        if (isCancelled()) {
+          return;
+        }
         this.activeExportCollectionRepo = undefined;
         this.activeExportContentRepo = undefined;
-        if (this.disposed || this.exportCancelled || error instanceof CollectionExportCancelledError) {
+        if (error instanceof CollectionExportCancelledError) {
           this.exportProgressSheetShown = false;
           this.publishTopBar();
           return;

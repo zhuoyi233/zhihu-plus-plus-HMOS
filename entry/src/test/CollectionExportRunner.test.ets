@@ -6,6 +6,7 @@ import {
   CollectionContentKind,
   CollectionContentPage,
   CollectionExportCancelledError,
+  CollectionExportHtmlEntry,
   CollectionExportProgress,
   CollectionPage,
   CollectionRepository,
@@ -124,7 +125,7 @@ export default function collectionExportRunnerTest(): void {
     });
 
     it('exportsAnswersAndArticlesSkipsPinsAndIsolatesSingleItemFailures', 0, async () => {
-      const collectionRepo = new StubCollectionRepository();
+      const entries: Array<CollectionExportHtmlEntry> = [];
       const contentRepo = new StubContentRepository();
       contentRepo.answers.set('101', {
         id: '101',
@@ -162,12 +163,13 @@ export default function collectionExportRunnerTest(): void {
       const result = await exportCollectionHtmlEntries(
         items,
         {
-          collectionRepository: collectionRepo,
+          writeEntry: async (entry: CollectionExportHtmlEntry): Promise<void> => {
+            entries.push(entry);
+          },
           contentRepository: contentRepo,
           resolveImageDataUrl: async (_url: string): Promise<string> => 'data:image/png;base64,QUFB'
         },
         {
-          collectionId: 'col-1',
           includeImages: true,
           onProgress: (progress: CollectionExportProgress): void => {
             progressEvents.push(progress);
@@ -180,16 +182,38 @@ export default function collectionExportRunnerTest(): void {
       expect(result.successCount).assertEqual(2);
       expect(result.skippedCount).assertEqual(1);
       expect(result.failedCount).assertEqual(1);
-      expect(result.entries.length).assertEqual(2);
-      expect(result.entries[0].fileName.startsWith('1_zhihu++_回答问题标题_')).assertTrue();
-      expect(result.entries[0].htmlContent.indexOf('data:image/png;base64,QUFB') >= 0).assertTrue();
-      expect(result.entries[1].fileName.startsWith('4_zhihu++_专栏文章标题_')).assertTrue();
+      expect(entries.length).assertEqual(2);
+      expect(entries[0].fileName.startsWith('1_zhihu++_回答问题标题_')).assertTrue();
+      expect(entries[0].htmlContent.indexOf('data:image/png;base64,QUFB') >= 0).assertTrue();
+      expect(entries[1].fileName.startsWith('4_zhihu++_专栏文章标题_')).assertTrue();
       expect(progressEvents.length > 0).assertTrue();
       expect(progressEvents[progressEvents.length - 1].processedCount).assertEqual(4);
     });
 
+    it('awaitsEachWriteAndOnlyCountsFilesWrittenSuccessfully', 0, async () => {
+      const repo = new StubContentRepository();
+      repo.articles.set('1', {
+        id: '1', title: '文章', contentHtml: '<p>正文</p>', excerpt: '', url: 'https://zhuanlan.zhihu.com/p/1',
+        voteupCount: 1, commentCount: 0, createdAt: 1700000000, updatedAt: 1700000000
+      });
+      const item = makeItem(CollectionContentKind.ARTICLE, '1', '文章');
+      let firstFinished = false;
+      const result = await exportCollectionHtmlEntries([item, item], {
+        contentRepository: repo,
+        writeEntry: async (entry: CollectionExportHtmlEntry): Promise<void> => {
+          if (entry.fileName.startsWith('1_')) {
+            await Promise.resolve();
+            firstFinished = true;
+            throw new Error('write failed');
+          }
+          expect(firstFinished).assertTrue();
+        }
+      }, { includeImages: false });
+      expect(result.failedCount).assertEqual(1);
+      expect(result.successCount).assertEqual(1);
+    });
+
     it('stopsImmediatelyWhenCancelled', 0, async () => {
-      const collectionRepo = new StubCollectionRepository();
       const contentRepo = new StubContentRepository();
       const items: Array<CollectionContentItem> = [
         makeItem(CollectionContentKind.ARTICLE, '1', '文章一')
@@ -198,9 +222,8 @@ export default function collectionExportRunnerTest(): void {
       try {
         await exportCollectionHtmlEntries(
           items,
-          { collectionRepository: collectionRepo, contentRepository: contentRepo },
+          { writeEntry: async (): Promise<void> => {}, contentRepository: contentRepo },
           {
-            collectionId: 'col-1',
             includeImages: false,
             isCancelled: (): boolean => true
           }

@@ -164,5 +164,4 @@ export interface CollectionExportBatchResult {
   readonly successCount: number;
   readonly skippedCount: number;
   readonly failedCount: number;
-  readonly entries: Array<CollectionExportHtmlEntry>;
 }

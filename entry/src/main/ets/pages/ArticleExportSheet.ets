@@ -621,7 +621,9 @@ export struct ArticleExportSheet {
       }
       .width('100%')
       .scrollBar(BarState.Off)
+      .backgroundColor($r('app.color.surface_background'))
     }
     .width('100%')
+    .clip(true)
   }
 }

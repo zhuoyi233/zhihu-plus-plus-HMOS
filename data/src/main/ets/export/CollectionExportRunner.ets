@@ -29,13 +29,12 @@ export class CollectionExportCancelledError extends Error {
 }
 
 export interface CollectionExportRunnerDependencies {
-  readonly collectionRepository: CollectionRepository;
+  readonly writeEntry: (entry: CollectionExportHtmlEntry) => Promise<void>;
   readonly contentRepository: ContentRepository;
   readonly resolveImageDataUrl?: ArticleExportImageDataUrlResolver;
 }
 
 export interface CollectionExportRunOptions {
-  readonly collectionId: string;
   readonly includeImages: boolean;
   readonly includeAppAttribution?: boolean;
   readonly isCancelled?: () => boolean;
@@ -102,7 +101,7 @@ async function resolveCollectionItemSource(
 }
 
 /**
- * 批量将收藏夹条目渲染为 HTML 条目数组（供平台侧写入缓存并打包 ZIP）。
+ * 每篇渲染完成后等待写入再处理下一篇，避免整批带图 HTML 驻留内存。
  * 单条失败隔离为 failedCount，不中断其余条目；若用户取消则立刻抛出 CollectionExportCancelledError。
  */
 export async function exportCollectionHtmlEntries(
@@ -112,7 +111,6 @@ export async function exportCollectionHtmlEntries(
 ): Promise<CollectionExportBatchResult> {
   const includeAppAttribution = options.includeAppAttribution !== false;
   const nowMillis = options.nowMillis ?? ((): number => Date.now());
-  const entries: Array<CollectionExportHtmlEntry> = [];
   const totalCount = items.length;
   let processedCount = 0;
   let successCount = 0;
@@ -160,17 +158,19 @@ export async function exportCollectionHtmlEntries(
             dependencies.resolveImageDataUrl,
             {
               includeImages: true,
+              isCancelled: options.isCancelled,
               useOriginalOnImageFetchFailure: true
             }
           );
         }
         checkNotCancelled(options.isCancelled);
         const baseName = buildArticleExportFileName(source, 'html', timestamp);
-        entries.push({
+        await dependencies.writeEntry({
           fileName: `${index + 1}_${baseName}`,
           htmlContent: html,
           title: source.title
         });
+        checkNotCancelled(options.isCancelled);
         successCount += 1;
       }
     } catch (error) {
@@ -188,7 +188,6 @@ export async function exportCollectionHtmlEntries(
     totalCount: totalCount,
     successCount: successCount,
     skippedCount: skippedCount,
-    failedCount: failedCount,
-    entries: entries
+    failedCount: failedCount
   };
 }

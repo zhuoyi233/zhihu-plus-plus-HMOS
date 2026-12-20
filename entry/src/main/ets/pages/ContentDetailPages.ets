@@ -2578,8 +2578,10 @@ struct ContentDetailPage {
       maskColor: '#99000000',
       backgroundColor: $r('app.color.surface_background'),
       onDisappear: (): void => {
-        if (this.actionMenuShown) {
-          this.actionMenuShown = false;
+        this.actionMenuShown = false;
+        // 等更多菜单完全退场后再挂载导出面板，避免两个半模态遮罩重叠。
+        if (this.activeExportSource !== undefined) {
+          this.exportSheetShown = true;
         }
       }
     })
@@ -3579,13 +3581,8 @@ struct ContentDetailPage {
               this.showMenuToast('内容未加载完成');
               return;
             }
-            this.actionMenuShown = false;
             this.activeExportSource = source;
-            setTimeout((): void => {
-              if (this.activeExportSource !== undefined) {
-                this.exportSheetShown = true;
-              }
-            }, 80);
+            this.actionMenuShown = false;
           })
 
         this.menuSettingRow('分享 Markdown 正文', $r('sys.symbol.share'),
@@ -3839,8 +3836,6 @@ struct ContentDetailPage {
         },
         onDismiss: (): void => {
           this.exportSheetShown = false;
-          this.exportSheetBusy = false;
-          this.activeExportSource = undefined;
         }
       })
     }

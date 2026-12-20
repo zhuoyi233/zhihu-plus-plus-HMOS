@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { buffer } from '@kit.ArkTS';
 import { BusinessError, pasteboard, zlib } from '@kit.BasicServicesKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -76,27 +77,32 @@ export function writeBufferToSandboxFile(path: string, buffer: ArrayBuffer): voi
   }
 }
 
-export function readSandboxFileToBuffer(path: string): ArrayBuffer {
+export interface ExportFileSource {
+  readonly path: string;
+}
+
+/** 直接写 UTF-8 字符串，避免为超长 data URI 构造逐字节的 ArkTS 数组。 */
+async function writeDocumentContent(fd: number, content: string | ArrayBuffer): Promise<void> {
+  const expected = typeof content === 'string' ? buffer.byteLength(content, 'utf8') : content.byteLength;
+  try {
+    if (await fileIo.write(fd, content) !== expected) {
+      throw new Error('文件写入不完整，请检查可用空间');
+    }
+  } catch (error) {
+    throw new Error(toErrorMessage(error as Object, '写入文件失败'));
+  }
+}
+
+export async function writeHtmlToSandboxFile(path: string, html: string): Promise<void> {
   let file: fileIo.File | undefined = undefined;
   try {
-    const stat = fileIo.statSync(path);
-    const size = stat.size;
-    const buffer = new ArrayBuffer(size);
-    if (size === 0) {
-      return buffer;
-    }
-    file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
-    let offset = 0;
-    while (offset < size) {
-      const read = fileIo.readSync(file.fd, buffer, { offset: offset, length: size - offset });
-      if (read <= 0) {
-        break;
-      }
-      offset += read;
-    }
-    return buffer;
+    file = await fileIo.open(path, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+    await writeDocumentContent(file.fd, html);
   } catch (error) {
-    throw new Error(toErrorMessage(error as Object, '读取文件失败'));
+    closeFileBestEffort(file);
+    file = undefined;
+    removeFileBestEffort(path);
+    throw new Error(toErrorMessage(error as Object, '写入 HTML 失败'));
   } finally {
     closeFileBestEffort(file);
   }
@@ -152,24 +158,34 @@ export function ensureDirectory(path: string): void {
   }
 }
 
-/** 通过系统文档保存选择器交付 HTML / PDF / ZIP 文件，无需申请额外存储权限。 */
-export async function saveDocumentBytesWithPicker(
+/** 文件选择器只负责交付。ZIP 直接复制，不读回 ArkTS 堆。 */
+export async function saveDocumentWithPicker(
   context: common.Context,
   fileName: string,
   fileSuffixChoices: Array<string>,
-  buffer: ArrayBuffer
+  content: ArrayBuffer | string | ExportFileSource
 ): Promise<ExportDeliveryOutcome> {
   const options = new picker.DocumentSaveOptions();
   options.newFileNames = [fileName];
-  if (fileSuffixChoices.length > 0) {
-    options.fileSuffixChoices = fileSuffixChoices;
-  }
+  options.fileSuffixChoices = fileSuffixChoices;
   const destinations = await new picker.DocumentViewPicker(context).save(options);
   if (destinations.length === 0) {
     return ExportDeliveryOutcome.CANCELLED;
   }
-  writeBufferToPickerUri(destinations[0], buffer);
-  return ExportDeliveryOutcome.SAVED;
+  let file: fileIo.File | undefined = undefined;
+  try {
+    file = await fileIo.open(destinations[0], fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    if (typeof content === 'string' || content instanceof ArrayBuffer) {
+      await writeDocumentContent(file.fd, content);
+    } else {
+      await fileIo.copyFile(content.path, file.fd);
+    }
+    return ExportDeliveryOutcome.SAVED;
+  } catch (error) {
+    throw new Error(toErrorMessage(error as Object, '无法写入所选文件'));
+  } finally {
+    closeFileBestEffort(file);
+  }
 }
 
 /** 通过系统相册授权弹窗保存导出长图（JPEG），与图片预览页一致，无需申请相册写入权限。 */

@@ -1,19 +1,70 @@
 import { describe, expect, it } from '@ohos/hypium';
+import { anonymousFormulaHeaders, isFormulaSvgResponse } from 'reader';
 import {
   ArticleExportBudgetExceededError,
-  base64EncodeBytes,
+  articleExportCaptureOffsets,
   inlineArticleExportImagesInHtml,
-  resolveArticleExportImageMimeType
+  resolveArticleExportImageMimeType,
+  sampleArticleExportFrame
 } from 'data';
 
 export default function articleExportImagesTest(): void {
   describe('ArticleExportImages', () => {
-    it('encodesBase64BytesAccordingToRfc4648', 0, () => {
-      expect(base64EncodeBytes(new Uint8Array([]))).assertEqual('');
-      expect(base64EncodeBytes(new Uint8Array([0x66]))).assertEqual('Zg==');
-      expect(base64EncodeBytes(new Uint8Array([0x66, 0x6f]))).assertEqual('Zm8=');
-      expect(base64EncodeBytes(new Uint8Array([0x66, 0x6f, 0x6f]))).assertEqual('Zm9v');
-      expect(base64EncodeBytes(new Uint8Array([0x4d, 0x61, 0x6e]))).assertEqual('TWFu');
+    it('limitsAnonymousFormulaHeadersToZhihuEquationsAndIsolatesReaderCookies', 0, () => {
+      const url = 'https://www.zhihu.com/equation?tex=S%5E1';
+      const readerHeaders = anonymousFormulaHeaders(url);
+      if (readerHeaders !== undefined) {
+        readerHeaders['Cookie'] = 'test';
+      }
+      const headers = anonymousFormulaHeaders(url);
+      expect(headers?.['Accept']).assertEqual('image/svg+xml');
+      expect((headers?.['User-Agent'] ?? '').length > 0).assertTrue();
+      expect(headers?.['Cookie'] === undefined).assertTrue();
+      expect(anonymousFormulaHeaders('https://www.zhihu.com/unhuman?tex=x') === undefined).assertTrue();
+      expect(anonymousFormulaHeaders('https://pic1.zhimg.com/equation?tex=x') === undefined).assertTrue();
+    });
+
+    it('rejectsVerificationPagesMasqueradingAsEquationImages', 0, () => {
+      const svg = '<svg></svg>';
+      const html = '<html>';
+      expect(isFormulaSvgResponse('image/svg+xml; charset=utf-8', svg)).assertTrue();
+      expect(isFormulaSvgResponse('text/html', svg)).assertFalse();
+      expect(isFormulaSvgResponse('image/svg+xml', html)).assertFalse();
+    });
+
+    it('coversLongPagesWithoutGapsOrScrollingBeyondTheLastScreen', 0, () => {
+      expect(articleExportCaptureOffsets(700, 800).join(',')).assertEqual('0');
+      expect(articleExportCaptureOffsets(800, 800).join(',')).assertEqual('0');
+      expect(articleExportCaptureOffsets(801, 800).join(',')).assertEqual('0,1');
+      const offsets = articleExportCaptureOffsets(3846, 800);
+      expect(offsets[offsets.length - 1]).assertEqual(3046);
+      for (let i = 1; i < offsets.length; i += 1) {
+        expect(offsets[i] > offsets[i - 1] && offsets[i] - offsets[i - 1] < 800).assertTrue();
+      }
+    });
+
+    it('keepsFrameSamplesIndependentOfTheReusablePixelBuffer', 0, () => {
+      const buffer = new ArrayBuffer(4096 * 4);
+      const pixels = new Uint32Array(buffer);
+      pixels.fill(10);
+      const previous = sampleArticleExportFrame(buffer);
+      pixels.fill(20);
+      const next = sampleArticleExportFrame(buffer);
+      expect(previous.length < pixels.length).assertTrue();
+      expect(previous[0]).assertEqual(10);
+      expect(next[0]).assertEqual(20);
+    });
+
+    it('keepsInlineBase64PaddingWithoutDownloadingItAgain', 0, async () => {
+      const html = '<img src="data:image/png;base64,Zg=="><img src="data:image/png;base64,Zm8=">';
+      let calls = 0;
+      const result = await inlineArticleExportImagesInHtml(html, async (): Promise<string> => {
+        calls += 1;
+        return '';
+      });
+      expect(calls).assertEqual(0);
+      expect(result.includes('data:image/png;base64,Zg==')).assertTrue();
+      expect(result.includes('data:image/png;base64,Zm8=')).assertTrue();
     });
 
     it('resolvesImageMimeTypeFromHeaderExtensionAndMagicBytes', 0, () => {
@@ -67,6 +118,25 @@ export default function articleExportImagesTest(): void {
         { useOriginalOnImageFetchFailure: true }
       );
       expect(originalResult.indexOf('https://pic1.zhimg.com/broken.png') >= 0).assertTrue();
+    });
+
+    it('preservesLargeInlineAttributesAndEscapesOtherAttributes', 0, async () => {
+      const src = 'data:image/jpeg;base64,' + 'AB+/'.repeat(262144);
+      const html = '<img src="https://pic1.zhimg.com/test.jpg" alt="A &amp; B &quot;C&quot;">';
+      const result = await inlineArticleExportImagesInHtml(html, async (): Promise<string> => src);
+      expect(result.includes(`src="${src}"`)).assertTrue();
+      expect(result.includes('alt="A &amp; B &quot;C&quot;"')).assertTrue();
+    });
+
+    it('doesNotScheduleMoreDownloadsAfterCancellation', 0, async () => {
+      const html = '<img src="https://pic1.zhimg.com/a.jpg"><img src="https://pic1.zhimg.com/b.jpg">';
+      let calls = 0;
+      const result = await inlineArticleExportImagesInHtml(html, async (): Promise<string> => {
+        calls += 1;
+        return 'data:image/jpeg;base64,AAAA';
+      }, { concurrency: 1, isCancelled: (): boolean => calls > 0 });
+      expect(calls).assertEqual(1);
+      expect(result).assertEqual(html);
     });
 
     it('abortsWithoutFallbackWhenBudgetExceeded', 0, async () => {

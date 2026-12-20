@@ -26,7 +26,31 @@ const ALLOWED_IMAGE_MIME_TYPES: Set<string> = new Set<string>([
   'image/heif'
 ]);
 
-const BASE64_CHARS: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/** 留少量重叠吸收缩放取整误差，末屏停在实际可滚动的底部。 */
+export function articleExportCaptureOffsets(height: number, viewport: number): Array<number> {
+  const last = Math.max(0, height - viewport);
+  const step = Math.max(1, viewport - 4);
+  const offsets: Array<number> = [0];
+  for (let top = step; top < last; top += step) {
+    offsets.push(top);
+  }
+  if (last > 0) {
+    offsets.push(last);
+  }
+  return offsets;
+}
+
+/** 只保留稀疏的像素样本，用于判断滚动后是否仍截到了上一帧。 */
+export function sampleArticleExportFrame(pixels: ArrayBuffer): Uint32Array {
+  const colors = new Uint32Array(pixels);
+  // 使用奇数步长，避免连续采到相同的列（例如行首白边）。
+  const stride = 263;
+  const sample = new Uint32Array(Math.ceil(colors.length / stride));
+  for (let i = 0; i < sample.length; i += 1) {
+    sample[i] = colors[i * stride];
+  }
+  return sample;
+}
 
 /** HTML 内联与平台渲染共同遵守的失败契约：预算不足必须中止，不可降级为坏图占位。 */
 export class ArticleExportBudgetExceededError extends Error {
@@ -38,26 +62,6 @@ export class ArticleExportBudgetExceededError extends Error {
 
 export function isSupportedArticleExportImageMimeType(mimeType: string): boolean {
   return ALLOWED_IMAGE_MIME_TYPES.has(mimeType.toLowerCase());
-}
-
-export function base64EncodeBytes(bytes: Uint8Array): string {
-  const chunks: Array<string> = [];
-  const length = bytes.length;
-  for (let index = 0; index < length; index += 3) {
-    const b0 = bytes[index];
-    const hasB1 = index + 1 < length;
-    const hasB2 = index + 2 < length;
-    const b1 = hasB1 ? bytes[index + 1] : 0;
-    const b2 = hasB2 ? bytes[index + 2] : 0;
-    const triple = (b0 << 16) | (b1 << 8) | b2;
-
-    const c0 = BASE64_CHARS.charAt((triple >>> 18) & 0x3f);
-    const c1 = BASE64_CHARS.charAt((triple >>> 12) & 0x3f);
-    const c2 = hasB1 ? BASE64_CHARS.charAt((triple >>> 6) & 0x3f) : '=';
-    const c3 = hasB2 ? BASE64_CHARS.charAt(triple & 0x3f) : '=';
-    chunks.push(`${c0}${c1}${c2}${c3}`);
-  }
-  return chunks.join('');
 }
 
 function guessArticleExportImageMimeTypeFromName(imageUrl: string): string | undefined {
@@ -164,6 +168,7 @@ export function resolveArticleExportImageMimeType(
 }
 
 export interface InlineArticleExportImagesOptions {
+  readonly isCancelled?: () => boolean;
   readonly includeImages?: boolean;
   readonly useOriginalOnImageFetchFailure?: boolean;
   readonly replaceFailedImagesWithPlaceholder?: boolean;
@@ -221,7 +226,7 @@ export async function inlineArticleExportImagesInHtml(
   let fatalMessage: string | undefined = undefined;
 
   const runWorker = async (): Promise<void> => {
-    while (!budgetExceeded && fatalMessage === undefined) {
+    while (!budgetExceeded && fatalMessage === undefined && !options.isCancelled?.()) {
       const current = nextIndex;
       if (current >= uniqueUrls.length) {
         return;
@@ -257,6 +262,9 @@ export async function inlineArticleExportImagesInHtml(
   }
   await Promise.all(workers);
 
+  if (options.isCancelled?.()) {
+    return html;
+  }
   if (budgetExceeded) {
     throw new ArticleExportBudgetExceededError();
   }

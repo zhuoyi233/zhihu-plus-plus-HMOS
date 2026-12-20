@@ -4,7 +4,9 @@ import { image } from '@kit.ImageKit';
 import {
   ARTICLE_EXPORT_FOOTNOTES_JS,
   ArticleExportImageWidth,
-  articleExportViewportWidthCss
+  articleExportCaptureOffsets,
+  articleExportViewportWidthCss,
+  sampleArticleExportFrame
 } from 'data';
 import {
   ArticleWebRenderJob,
@@ -14,10 +16,17 @@ import {
 const WEB_SNAPSHOT_MAX_EDGE_PX: number = 16000;
 const WEB_SNAPSHOT_MIN_READABLE_WIDTH_PX: number = 320;
 const WEB_RENDER_PREFERRED_SCALE: number = 2;
+const WEB_VIEWPORT_HEIGHT: number = 800;
 const WEB_STABILITY_MAX_ATTEMPTS: number = 24;
 const WEB_STABILITY_REQUIRED_PASSES: number = 2;
+const EXPORT_DOCUMENT_URL: string = 'https://export.invalid/';
 
 const MEASURE_READY_STATE_JS: string = `(function() {
+  var article = document.querySelector('main.page > article.content');
+  if (!article || !article.getBoundingClientRect().height ||
+      !(article.textContent.trim() || article.querySelector('img, svg, table, hr'))) {
+    return JSON.stringify({ ready: false, height: 0 });
+  }
   var imgs = document.images || [];
   var allImagesDone = true;
   for (var i = 0; i < imgs.length; i++) {
@@ -62,12 +71,12 @@ function isAllowedExportWebUrl(rawUrl: string): boolean {
   if (trimmed.length === 0 || trimmed === 'about:blank') {
     return true;
   }
-  return trimmed.startsWith('data:text/html');
+  return trimmed === EXPORT_DOCUMENT_URL || trimmed.startsWith('data:text/html');
 }
 
 /**
  * 隐藏 ArkWeb 渲染宿主：用于将已内联图片、带严格 CSP 的导出 HTML 渲染为
- * 可选取文字的 A4 PDF（createPdf）或完整长图 JPEG（webPageSnapshot）。
+ * 可选取文字的 A4 PDF 或逐屏拼接的长图 JPEG。
  * 仅在导出 PDF/图片期间临时挂载，完成后立即卸载释放渲染进程资源。
  */
 @Component
@@ -85,17 +94,14 @@ export struct ArticleExportWebRenderer {
 
   private readonly controller: webview.WebviewController = new webview.WebviewController();
   private loadDataStarted: boolean = false;
+  private measuring: boolean = false;
+  private readonly webId: string = `zhihu_export_${Date.now()}`;
   private finished: boolean = false;
   private disposed: boolean = false;
   private timeoutHandle: number = -1;
   private pollHandle: number = -1;
 
   aboutToAppear(): void {
-    try {
-      webview.WebviewController.enableWholeWebPageDrawing();
-    } catch (_error) {
-      // 若 Web 引擎已在 EntryAbility 初始化时开启，此处安全忽略
-    }
     const timeoutMs = Math.max(5000, this.job.timeoutMs);
     this.timeoutHandle = setTimeout((): void => {
       this.fail('超时');
@@ -134,8 +140,8 @@ export struct ArticleExportWebRenderer {
     }
     this.loadDataStarted = true;
     try {
-      // baseUrl 与 historyUrl 传单空格：遵循官方 loadData 规范，既防止 CSS 中的 # 截断，又不赋予知乎 origin。
-      this.controller.loadData(this.job.html, 'text/html', 'UTF-8', ' ', ' ');
+      // 以独立的离线文档加载，避免初始 about:blank 导航覆盖导出正文。
+      this.controller.loadData(this.job.html, 'text/html', 'UTF-8', EXPORT_DOCUMENT_URL, EXPORT_DOCUMENT_URL);
     } catch (error) {
       const detail = error instanceof Error ? error.message : '加载导出内容失败';
       this.fail(detail);
@@ -143,9 +149,14 @@ export struct ArticleExportWebRenderer {
   }
 
   private handlePageLoaded(): void {
-    if (!this.loadDataStarted || this.finished || this.disposed) {
+    if (this.finished || this.disposed || this.measuring) {
       return;
     }
+    if (!this.loadDataStarted) {
+      this.startLoadHtml();
+      return;
+    }
+    this.measuring = true;
     this.controller.runJavaScript(ARTICLE_EXPORT_FOOTNOTES_JS)
       .then((): void => {
         if (!this.finished && !this.disposed) {
@@ -177,14 +188,11 @@ export struct ArticleExportWebRenderer {
           const height = measured !== undefined ? measured.height : 0;
           const imagesReady = measured !== undefined ? measured.ready : false;
 
-          if (height <= 1 && attempt >= WEB_STABILITY_MAX_ATTEMPTS) {
-            this.fail('内容为空');
-            return;
-          }
-
           const nextStablePasses = (imagesReady && height > 1 && height === lastHeight) ? stablePasses + 1 : 0;
-          if (height > 1 && (nextStablePasses >= WEB_STABILITY_REQUIRED_PASSES || attempt >= WEB_STABILITY_MAX_ATTEMPTS)) {
+          if (nextStablePasses >= WEB_STABILITY_REQUIRED_PASSES) {
             this.captureOutput(height);
+          } else if (attempt >= WEB_STABILITY_MAX_ATTEMPTS) {
+            this.fail(height <= 1 ? '未加载到导出正文' : '正文排版未完成');
           } else {
             this.scheduleReadinessPoll(attempt + 1, height, nextStablePasses);
           }
@@ -206,7 +214,7 @@ export struct ArticleExportWebRenderer {
     if (this.job.mode === ArticleWebRenderMode.PDF) {
       this.capturePdf();
     } else {
-      this.captureImage(contentHeightCss);
+      void this.captureImage(contentHeightCss);
     }
   }
 
@@ -240,48 +248,116 @@ export struct ArticleExportWebRenderer {
       });
   }
 
-  private captureImage(contentHeightCss: number): void {
-    const viewportWidthCss = articleExportViewportWidthCss(this.job.width);
-    const maxScaleByHeight = WEB_SNAPSHOT_MAX_EDGE_PX / Math.max(1, contentHeightCss);
-    const maxScaleByWidth = WEB_SNAPSHOT_MAX_EDGE_PX / Math.max(1, viewportWidthCss);
-    const scale = Math.min(WEB_RENDER_PREFERRED_SCALE, maxScaleByHeight, maxScaleByWidth);
-    const renderWidthPx = Math.max(1, Math.round(viewportWidthCss * scale));
-    const renderHeightPx = Math.max(1, Math.round(contentHeightCss * scale));
+  private async scrollForCapture(top: number): Promise<void> {
+    // DOM 滚动和 ArkUI 合成异步进行，至少等到浏览器下一次绘制后再读取组件。
+    await this.controller.runJavaScript(`(function() {
+      window.__exportTop = -1;
+      window.scrollTo(0, ${top});
+      requestAnimationFrame(function() {
+        requestAnimationFrame(function() {
+          window.__exportTop = Math.round(window.scrollY);
+        });
+      });
+    })();`);
+  }
 
-    if (renderWidthPx < WEB_SNAPSHOT_MIN_READABLE_WIDTH_PX) {
+  private async captureImage(heightCss: number): Promise<void> {
+    const widthCss = articleExportViewportWidthCss(this.job.width);
+    const scale = Math.min(WEB_RENDER_PREFERRED_SCALE, WEB_SNAPSHOT_MAX_EDGE_PX / heightCss);
+    if (Math.round(widthCss * scale) < WEB_SNAPSHOT_MIN_READABLE_WIDTH_PX) {
       this.fail('内容超出导出大小限制，未截断或保存不完整内容');
       return;
     }
 
-    const snapshotInfo: webview.SnapshotInfo = {
-      id: `zhihu_export_${this.job.id}`,
-      size: {
-        width: `${renderWidthPx}px`,
-        height: `${renderHeightPx}px`
-      }
-    };
-
+    let output: image.PixelMap | undefined = undefined;
     try {
-      this.controller.webPageSnapshot(snapshotInfo, (error: BusinessError, result: webview.SnapshotResult): void => {
+      const ui = this.getUIContext();
+      const offsets = articleExportCaptureOffsets(heightCss, WEB_VIEWPORT_HEIGHT);
+      let filled = 0;
+      const outputHeight = Math.round(heightCss * scale);
+      let area: image.PositionArea | undefined = undefined;
+      let previous: Uint32Array | undefined = undefined;
+      let attempt = 0;
+      for (let index = 0; index < offsets.length;) {
         if (this.finished || this.disposed) {
-          result?.imagePixelMap?.release();
           return;
         }
-        if (error !== undefined && error !== null) {
-          result?.imagePixelMap?.release();
-          this.fail(error.message ?? '无法完整渲染待导出的内容');
+        const top = offsets[index];
+        // 只截图已绘制的视口。将 Web 节点直接拉长时，屏外区域可能只得到白色像素。
+        if (attempt === 0) {
+          await this.scrollForCapture(top);
+        }
+        attempt += 1;
+        if (attempt > 6) {
+          throw new Error('页面未完成滚动绘制');
+        }
+        await new Promise<void>((resolve: () => void): void => {
+          setTimeout(resolve, 160);
+        });
+        if (this.finished || this.disposed) {
           return;
         }
-        if (result === undefined || result.status !== true || result.imagePixelMap === undefined) {
-          result?.imagePixelMap?.release();
-          this.fail('无法完整渲染待导出的内容');
-          return;
+        const actual = Number(await this.controller.runJavaScript('window.__exportTop'));
+        if (actual !== top) {
+          continue;
         }
-        void this.encodeSnapshotToJpeg(result.imagePixelMap);
-      });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : '无法完整渲染待导出的内容';
-      this.fail(detail);
+        const tile = await ui.getComponentSnapshot().get(this.webId, {
+          scale: scale / ui.vp2px(1),
+          waitUntilRenderFinished: true
+        });
+        try {
+          const info = tile.getImageInfoSync();
+          const width = info.size.width;
+          const height = info.size.height;
+          if (output === undefined) {
+            output = image.createPixelMapSync({
+              size: { width: width, height: outputHeight },
+              pixelFormat: info.pixelFormat,
+              alphaType: info.alphaType,
+              editable: true
+            });
+          }
+          // 末屏会与前一屏重叠，按底边对齐以消除缩放取整产生的空行。
+          const y = Math.min(Math.round(actual * scale), outputHeight - height);
+          if (y < 0 || y > filled) {
+            throw new Error('截图区域不连续');
+          }
+          // readPixels 和 writePixels 统一使用 BGRA，直接读取原始缓冲会在 RGBA 设备上颠倒红蓝。
+          if (area === undefined) {
+            area = {
+              pixels: new ArrayBuffer(width * height * 4), offset: 0, stride: width * 4,
+              region: { x: 0, y: 0, size: info.size }
+            };
+          } else if (width !== area.region.size.width || height !== area.region.size.height) {
+            throw new Error('截图尺寸发生变化');
+          }
+          area.region.y = 0;
+          await tile.readPixels(area);
+          const sample = sampleArticleExportFrame(area.pixels);
+          const last: Uint32Array | undefined = previous;
+          if (last !== undefined && sample.every((color: number, i: number): boolean => color === last[i])) {
+            continue;
+          }
+          previous = sample;
+          area.region.y = y;
+          await output.writePixels(area);
+          filled = y + height;
+          index += 1;
+          attempt = 0;
+        } finally {
+          tile.release();
+        }
+      }
+      if (output === undefined || filled !== outputHeight) {
+        throw new Error('未截取到完整正文');
+      }
+      if (!this.finished && !this.disposed) {
+        await this.encodeSnapshotToJpeg(output);
+      }
+    } catch (_error) {
+      this.fail('无法完整渲染待导出的内容');
+    } finally {
+      output?.release();
     }
   }
 
@@ -310,18 +386,15 @@ export struct ArticleExportWebRenderer {
         packer.release();
       } catch (_ignored) {
       }
-      try {
-        pixelMap.release();
-      } catch (_ignored) {
-      }
     }
   }
 
   build() {
     Column() {
-      Web({ src: 'about:blank', controller: this.controller })
+      Web({ src: 'about:blank', controller: this.controller, renderMode: RenderMode.SYNC_RENDER })
+        .id(this.webId)
         .width(articleExportViewportWidthCss(this.job.width))
-        .height(800)
+        .height(WEB_VIEWPORT_HEIGHT)
         .backgroundColor(Color.White)
         .javaScriptAccess(true)
         .domStorageAccess(false)
@@ -332,9 +405,6 @@ export struct ArticleExportWebRenderer {
         .zoomAccess(false)
         .horizontalScrollBarAccess(false)
         .verticalScrollBarAccess(false)
-        .onControllerAttached((): void => {
-          this.startLoadHtml();
-        })
         .onLoadIntercept((event): boolean => {
           if (event === undefined || event.data === undefined) {
             return true;
@@ -351,10 +421,9 @@ export struct ArticleExportWebRenderer {
           }
         })
     }
-    .width(1)
-    .height(1)
-    .clip(true)
-    .opacity(0.01)
+    .width(articleExportViewportWidthCss(this.job.width))
+    .height(WEB_VIEWPORT_HEIGHT)
+    .position({ x: 0, y: 0 })
     .hitTestBehavior(HitTestMode.None)
   }
 }
