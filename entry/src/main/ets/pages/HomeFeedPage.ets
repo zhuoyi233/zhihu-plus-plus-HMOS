@@ -61,6 +61,7 @@ import { takeHomeStartupFeedItems } from './ColdStartPreload';
 import { HomeFeedMenuAction, HomeFeedMenuItem, homeFeedMenuItems, resolveHomeFeedBlockUser, resolveHomeFeedTopics } from './HomeFeedMenuState';
 import { HOME_FEED_SCROLL_KEY, topLevelScrollRegistry } from './TopLevelScrollRegistry';
 import { DraggableRefreshButton } from './components/DraggableRefreshButton';
+import { feedReadingItem, loadNextPageForReading, ReadingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 下拉头回弹/收起后的静默窗口（ms）：期间再往下滑不触发刷新。 */
 const REFRESH_SETTLE_QUIET_MS: number = 500;
@@ -679,6 +680,9 @@ export struct HomeFeedPage {
         title: item.target.title
       }).catch((_error: Error): void => {});
       this.reportLastReadTouch(item, 'read');
+      // 连续朗读来源：按推荐列表顺序续读；读到底时让本页再加载一页接着读。
+      recordReadingSourceOpen('home:feed', this.items.map((feed: FeedItem) => feedReadingItem(feed)),
+        feedReadingItem(item), (): Promise<Array<ReadingQueueItem>> => this.loadMoreForReading());
       this.navigate(destination);
     } catch (_error) {
       if (requestId === this.openRequestId) {
@@ -692,6 +696,26 @@ export struct HomeFeedPage {
   }
 
   /** 对齐上游 lastread/touch：点击上报 read、feed 曝光批量上报 touch，游客态由仓库静默跳过。 */
+  /**
+   * 连续朗读续载：等列表进行中的加载结束，再加载下一页，返回推荐列表当前的全部可朗读条目。
+   * 与页面上看到的是同一份列表；页面未激活或已到底时列表不再增长，朗读端据此判断到底。
+   */
+  private async loadMoreForReading(): Promise<Array<ReadingQueueItem>> {
+    const controller = this.controller;
+    if (controller !== undefined) {
+      await loadNextPageForReading((): boolean => controller.snapshot().loadingMore,
+        (): Promise<void> => controller.loadMore());
+    }
+    const items: Array<ReadingQueueItem> = [];
+    (controller?.snapshot().items ?? this.items).forEach((feed: FeedItem): void => {
+      const item = feedReadingItem(feed);
+      if (item !== undefined) {
+        items.push(item);
+      }
+    });
+    return items;
+  }
+
   private reportLastReadTouch(item: FeedItem, action: string): void {
     const entry = lastReadTouchEntryOf(item, action);
     const repository = this.lastReadTouch;

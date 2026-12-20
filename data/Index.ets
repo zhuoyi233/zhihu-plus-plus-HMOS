@@ -101,6 +101,7 @@ export * from './src/main/ets/preferences/ImmersiveMaterialPreferences';
 export * from './src/main/ets/preferences/RecommendationFilterPreferences';
 export * from './src/main/ets/preferences/DailyStoryReaderPreferences';
 export * from './src/main/ets/preferences/SpeechPreferences';
+export * from './src/main/ets/preferences/ReadingPreferences';
 export * from './src/main/ets/data/AppDatabase';
 export * from './src/main/ets/data/OpenedContentStore';
 export * from './src/main/ets/data/RemoteReadStore';
@@ -127,3 +128,11 @@ export * from './src/main/ets/repository/FeedTopicResolver';
 
 export * from './src/main/ets/cache/PreloadCache';
 
+export * from './src/main/ets/export/ArticleExportModels';
+export * from './src/main/ets/export/ArticleExportFileNames';
+export * from './src/main/ets/export/ArticleExportHtmlTree';
+export * from './src/main/ets/export/ArticleExportSanitizer';
+export * from './src/main/ets/export/ArticleExportTemplate';
+export * from './src/main/ets/export/ArticleExportMarkdown';
+export * from './src/main/ets/export/ArticleExportImages';
+export * from './src/main/ets/export/CollectionExportRunner';

@@ -9,6 +9,8 @@ import feedWaterfallLayoutTest from './FeedWaterfallLayout.test';
 import flowListSourceTest from './FlowListSource.test';
 import feedFlowDataSourceTest from './FeedFlowDataSource.test';
 import continuousAnswerLifecycleTest from './ContinuousAnswerLifecycle.test';
+import speechTextTest from './SpeechText.test';
+import readingQueueTest from './ReadingQueue.test';
 import continuousReferenceNavigatorTest from './ContinuousReferenceNavigator.test';
 import homeFeedMenuStateTest from './HomeFeedMenuState.test';
 import adaptiveOverlayLayoutTest from './AdaptiveOverlayLayout.test';
@@ -80,6 +82,7 @@ import phoneLoginFlowTest from './PhoneLoginFlow.test';
 import creationPublishRepositoryTest from './CreationPublishRepository.test';
 import defaultCreationPublishRepositoryTest from './DefaultCreationPublishRepository.test';
 import videoPlaybackStateTest from './VideoPlaybackState.test';
+import videoFullscreenControllerTest from './VideoFullscreenController.test';
 import videoPlaybackControllerTest from './VideoPlaybackController.test';
 import api26VideoPlayerAdapterTest from './Api26VideoPlayerAdapter.test';
 import videoRepositoryTest from './VideoRepository.test';
@@ -126,6 +129,12 @@ import commentTextTest from './CommentText.test';
 import pinDetailLayoutTest from './PinDetailLayout.test';
 import pinBlockDialogStateTest from './PinBlockDialogState.test';
 import pinMetaTextTest from './PinMetaText.test';
+import articleExportFileNamesTest from './ArticleExportFileNames.test';
+import articleExportSanitizerTest from './ArticleExportSanitizer.test';
+import articleExportTemplateTest from './ArticleExportTemplate.test';
+import articleExportMarkdownTest from './ArticleExportMarkdown.test';
+import articleExportImagesTest from './ArticleExportImages.test';
+import collectionExportRunnerTest from './CollectionExportRunner.test';
 
 export default function testsuite(): void {
   feedWaterfallLayoutTest();
@@ -206,6 +215,7 @@ export default function testsuite(): void {
   creationPublishRepositoryTest();
   defaultCreationPublishRepositoryTest();
   videoPlaybackStateTest();
+  videoFullscreenControllerTest();
   videoPlaybackControllerTest();
   api26VideoPlayerAdapterTest();
   videoRepositoryTest();
@@ -256,4 +266,12 @@ export default function testsuite(): void {
   pinBlockDialogStateTest();
   pinMetaTextTest();
   readingExperienceTest();
+  articleExportFileNamesTest();
+  articleExportSanitizerTest();
+  articleExportTemplateTest();
+  articleExportMarkdownTest();
+  articleExportImagesTest();
+  collectionExportRunnerTest();
+  speechTextTest();
+  readingQueueTest();
 }

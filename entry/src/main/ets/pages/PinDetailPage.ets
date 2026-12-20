@@ -48,6 +48,7 @@ import {
   BlockingUserCandidate
 } from './BlockingActionState';
 import { GlassCapsule } from './components/MaterialCanvas';
+import { ReadingPlayerCapsule } from './components/ReadingPlayerCapsule';
 import {
   adaptiveOverlayWidth,
   ADAPTIVE_OVERLAY_MENU_WIDTH_VP,
@@ -67,6 +68,8 @@ import {
   PinBlockDialogState,
   PinBlockDialogViewState
 } from './PinBlockDialogState';
+import { hasReadingSession, isReadingItem, startReadingFrom, stopReading } from './ReadingPlayerRuntime';
+import { ReadingContentKind } from './ReadingQueue';
 
 @Component
 export struct PinDetailPage {
@@ -87,6 +90,11 @@ export struct PinDetailPage {
   onBack: () => void = (): void => {};
   @State private phase: ReadOnlyDetailPhase = ReadOnlyDetailPhase.IDLE;
   @State private pin: PinDetail | undefined = undefined;
+  /** 朗读播放器状态 tick：菜单中“连续朗读/停止朗读”随播报状态刷新。 */
+  @StorageProp('readingPlayerTick') private readingPlayerTick: number = 0;
+  private readingCapsuleRowArea: Area | undefined = undefined;
+  private actionsCapsuleArea: Area | undefined = undefined;
+  @State private readingCapsuleInsetEndVp: number = -1;
   @State private errorMessage: string = '';
   @State private requiresLogin: boolean = false;
   @State private openedRecordFailed: boolean = false;
@@ -570,6 +578,53 @@ export struct PinDetailPage {
     context.startAbility(want).catch((_error: Error): void => {});
   }
 
+  /** 朗读胶囊右缘与下方操作胶囊右缘对齐。 */
+  private updateReadingCapsuleInset(): void {
+    const row = this.readingCapsuleRowArea;
+    const target = this.actionsCapsuleArea;
+    if (row === undefined || target === undefined || !(Number(row.width) > 0) || !(Number(target.width) > 0)) {
+      return;
+    }
+    const end = Math.max(0, Number(row.globalPosition.x ?? 0) + Number(row.width) -
+      (Number(target.globalPosition.x ?? 0) + Number(target.width)));
+    if (Math.abs(end - this.readingCapsuleInsetEndVp) > 0.5) {
+      this.readingCapsuleInsetEndVp = end;
+    }
+  }
+
+  private readingSessionActive(): boolean {
+    const _tick = this.readingPlayerTick;
+    return hasReadingSession();
+  }
+
+  private isPinSpeaking(): boolean {
+    const _tick = this.readingPlayerTick;
+    return this.pin !== undefined && isReadingItem(ReadingContentKind.PIN, this.pin.id);
+  }
+
+  /** 正在朗读本条则停止；否则从本条开始连续朗读（按点开时的来源列表续读）。 */
+  private async togglePinSpeech(): Promise<void> {
+    const pin = this.pin;
+    if (pin === undefined) {
+      return;
+    }
+    if (this.isPinSpeaking()) {
+      stopReading();
+      this.shareStatus = '已停止朗读';
+      return;
+    }
+    try {
+      const failure = await startReadingFrom({ kind: ReadingContentKind.PIN, id: pin.id,
+        title: `${pin.author.name}的想法`, author: pin.author.name, questionId: '' });
+      this.shareStatus = failure;
+    } catch (_error) {
+      this.shareStatus = '朗读启动失败，请稍后重试';
+    }
+    if (this.shareStatus.length > 0) {
+      this.getUIContext().getPromptAction().showToast({ message: this.shareStatus });
+    }
+  }
+
   /** 想法分享只转交 HarmonyOS 系统面板，链接由共享服务执行白名单校验。 */
   private sharePinLink(): void {
     const pin = this.pin;
@@ -608,6 +663,22 @@ export struct PinDetailPage {
       if (this.hasStatusMessage()) {
         this.pinStatusMessages()
       }
+      // 连续朗读播放胶囊：叠在操作胶囊一侧的上方（无朗读时不占位）。
+      if (this.readingSessionActive()) {
+        Row() {
+          ReadingPlayerCapsule()
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.End)
+        .padding({ left: pinBottomBarSideInsetVp(this.overlayWidthVp),
+          right: this.readingCapsuleInsetEndVp >= 0 ? this.readingCapsuleInsetEndVp :
+            pinBottomBarSideInsetVp(this.overlayWidthVp) })
+        .hitTestBehavior(HitTestMode.Transparent)
+        .onAreaChange((_oldArea: Area, newArea: Area): void => {
+          this.readingCapsuleRowArea = newArea;
+          this.updateReadingCapsuleInset();
+        })
+      }
       Row({ space: $r('app.float.spacing_small') }) {
         Row() {
           // HDS ADAPTIVE 由共享画布按设备与全局挡位降级。
@@ -623,6 +694,10 @@ export struct PinDetailPage {
           }
         }
         .id('pin_detail_actions_capsule')
+        .onAreaChange((_oldArea: Area, newArea: Area): void => {
+          this.actionsCapsuleArea = newArea;
+          this.updateReadingCapsuleInset();
+        })
       }
       .id('pin_detail_bottom_actions')
       .width('100%')
@@ -829,6 +904,13 @@ export struct PinDetailPage {
 
       Scroll() {
         Column({ space: $r('app.float.spacing_small') }) {
+          if (this.pin !== undefined) {
+            this.pinActionButton(this.isPinSpeaking() ? '停止朗读' : '连续朗读', 'pin_detail_speech',
+              $r('app.color.control_background'), $r('app.color.primary_text'), (): void => {
+                this.pinActionsSheetShown = false;
+                void this.togglePinSpeech();
+              })
+          }
           this.pinActionButton('分享', 'pin_detail_share', $r('app.color.control_background'),
             $r('app.color.primary_text'), (): void => {
               this.pinActionsSheetShown = false;

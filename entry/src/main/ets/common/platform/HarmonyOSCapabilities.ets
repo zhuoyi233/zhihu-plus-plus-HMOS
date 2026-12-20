@@ -3,6 +3,11 @@ import { hdsMaterial } from '@kit.UIDesignKit';
 import { ImmersiveMaterialSupportState } from '../style/ImmersiveMaterialStyles';
 
 export class HarmonyOSCapabilities {
+  /** 模拟器即使能调用 TextReader.start，也可能不提供朗读服务。 */
+  static supportsTextReader(): boolean {
+    return canIUse('SystemCapability.AI.Component.TextReader');
+  }
+
   /**
    * 沉浸材质能力检测：hdsMaterial 自 6.1.0(23) 起可用，按设备实际能力判定。
    * 勿改用 deviceInfo.apiAvailable('26.0.0') 之类的版本判断——该 API 本身是

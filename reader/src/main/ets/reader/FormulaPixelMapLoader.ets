@@ -17,7 +17,7 @@ import {
 import { isTrustedFormulaUrl } from './FormulaSourcePolicy';
 import { formulaSvgTextRuns, FormulaSvgTextRun } from './FormulaSvgText';
 
-const MAX_SVG_BYTES = 1024 * 1024;
+export const FORMULA_MAX_SVG_BYTES = 1024 * 1024;
 const MAX_CACHE_ENTRIES = 64;
 const MAX_CACHE_BYTES = 4 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 10000;
@@ -42,12 +42,10 @@ const inFlightDownloads: Map<string, Promise<ArrayBuffer>> = new Map();
 let cachedByteCount: number = 0;
 let cacheGeneration: number = 0;
 
-function isSvgResponse(contentType: string, bytes: ArrayBuffer): boolean {
-  if (!contentType.toLowerCase().startsWith('image/svg+xml')) {
+export function isFormulaSvgResponse(contentType: string, prefix: string): boolean {
+  if (contentType.split(';')[0].trim().toLowerCase() !== 'image/svg+xml') {
     return false;
   }
-  const prefixLength = Math.min(256, bytes.byteLength);
-  const prefix = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes.slice(0, prefixLength)));
   return /^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?<svg(?:\s|>)/i.test(prefix);
 }
 
@@ -68,15 +66,22 @@ function cacheSvg(url: string, bytes: ArrayBuffer): void {
   }
 }
 
-async function downloadSvg(url: string, cookieHeader?: string): Promise<ArrayBuffer> {
+/** 仅知乎公式端点需要专用请求头。每次新建，避免阅读器的会话信息进入匿名导出。 */
+export function anonymousFormulaHeaders(url: string): Record<string, string> | undefined {
   if (!isTrustedFormulaUrl(url)) {
-    throw new Error('公式地址不在允许列表中');
+    return undefined;
   }
-
-  const headers: Record<string, string> = {
+  return {
     'Accept': 'image/svg+xml',
     'User-Agent': FORMULA_USER_AGENT
   };
+}
+
+async function downloadSvg(url: string, cookieHeader?: string): Promise<ArrayBuffer> {
+  const headers = anonymousFormulaHeaders(url);
+  if (headers === undefined) {
+    throw new Error('公式地址不在允许列表中');
+  }
   if (cookieHeader !== undefined && cookieHeader.length > 0) {
     headers['Cookie'] = cookieHeader;
   }
@@ -90,7 +95,7 @@ async function downloadSvg(url: string, cookieHeader?: string): Promise<ArrayBuf
       connectTimeout: CONNECT_TIMEOUT_MS,
       readTimeout: READ_TIMEOUT_MS,
       usingCache: false,
-      maxLimit: MAX_SVG_BYTES,
+      maxLimit: FORMULA_MAX_SVG_BYTES,
       // 知乎 /equation 正常返回 200 image/svg+xml，不重定向；风控时 302 到 unhuman 也是 HTML 而非 SVG。
       // 手动 Cookie 头 + 跟随重定向会把 Cookie 原样转发到重定向目标，因此保持 0 关闭重定向，
       // 让 Cookie 只发往 isTrustedFormulaUrl 锁定的 www.zhihu.com/equation 这一跳。
@@ -102,12 +107,13 @@ async function downloadSvg(url: string, cookieHeader?: string): Promise<ArrayBuf
     if (!(response.result instanceof ArrayBuffer)) {
       throw new Error('公式响应不是二进制数据');
     }
-    if (response.result.byteLength === 0 || response.result.byteLength > MAX_SVG_BYTES) {
+    if (response.result.byteLength === 0 || response.result.byteLength > FORMULA_MAX_SVG_BYTES) {
       throw new Error('公式响应大小不合法');
     }
     const headerText = JSON.stringify(response.header).toLowerCase();
     const contentType = headerText.includes('image/svg+xml') ? 'image/svg+xml' : '';
-    if (!isSvgResponse(contentType, response.result)) {
+    const prefix = util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(response.result.slice(0, 256)));
+    if (!isFormulaSvgResponse(contentType, prefix)) {
       throw new Error('公式响应不是有效 SVG');
     }
     return response.result;

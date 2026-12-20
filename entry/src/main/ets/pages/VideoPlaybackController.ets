@@ -35,7 +35,8 @@ export interface VideoPlayerAdapter {
   prepare(source: VideoPlaybackSource, callbacks: VideoPlayerCallbacks): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
-  seek(positionMs: number): Promise<void>;
+  /** 返回已确认的实际落点。取消或超时返回 undefined。 */
+  seek(positionMs: number): Promise<number | undefined>;
   release(): Promise<void>;
 }
 
@@ -70,8 +71,8 @@ export class UnavailableVideoPlayerAdapter implements VideoPlayerAdapter {
     return Promise.resolve();
   }
 
-  seek(_positionMs: number): Promise<void> {
-    return Promise.resolve();
+  seek(_positionMs: number): Promise<number | undefined> {
+    return Promise.resolve(undefined);
   }
 
   release(): Promise<void> {
@@ -84,6 +85,8 @@ export class VideoPlaybackController {
   private playback: VideoPlaybackState = initialVideoPlaybackState();
   private active: boolean = false;
   private source: VideoPlaybackSource | undefined = undefined;
+  private seekRequestId: number = 0;
+  private pendingSeek: number | undefined = undefined;
   private readonly sourceResolver: VideoSourceResolver;
   private readonly player: VideoPlayerAdapter;
   private readonly listener: VideoPlaybackStateListener;
@@ -101,6 +104,7 @@ export class VideoPlaybackController {
 
   deactivate(): void {
     this.active = false;
+    this.pendingSeek = undefined;
     this.source = undefined;
     this.playback = releaseVideo(this.playback);
     this.notify('播放器已释放');
@@ -140,24 +144,35 @@ export class VideoPlaybackController {
     });
   }
 
-  seek(positionMs: number): void {
+  seek(positionMs: number): Promise<void> {
     const generation = this.playback.generation;
-    if (!this.active || this.playback.phase !== VideoPlaybackPhase.PLAYING) {
-      return;
+    if (!this.active || (this.playback.phase !== VideoPlaybackPhase.PLAYING
+      && this.playback.phase !== VideoPlaybackPhase.PAUSED
+      && this.playback.phase !== VideoPlaybackPhase.READY)) {
+      return Promise.resolve();
     }
-    this.player.seek(positionMs).then((): void => {
-      if (!this.active || generation !== this.playback.generation) {
+    const requestId = ++this.seekRequestId;
+    this.pendingSeek = requestId;
+    return this.player.seek(positionMs).then((actualPositionMs: number | undefined): void => {
+      if (this.pendingSeek !== requestId) {
         return;
       }
-      this.playback = updateVideoPosition(this.playback, generation, positionMs);
-      this.notify('正在播放');
+      this.pendingSeek = undefined;
+      if (actualPositionMs !== undefined) {
+        this.playback = updateVideoPosition(this.playback, generation, actualPositionMs);
+        this.notify(this.playback.phase === VideoPlaybackPhase.PLAYING ? '正在播放'
+          : this.playback.phase === VideoPlaybackPhase.PAUSED ? '已暂停' : '视频已就绪');
+      }
     }).catch((_error: Error): void => {
-      this.failCurrent(generation);
+      if (this.pendingSeek === requestId) {
+        this.failCurrent(generation);
+      }
     });
   }
 
   private prepare(contentId: string): void {
     this.source = undefined;
+    this.pendingSeek = undefined;
     this.playback = beginVideoPreparing(this.playback);
     const generation = this.playback.generation;
     this.notify('正在准备视频…');
@@ -187,10 +202,13 @@ export class VideoPlaybackController {
         this.playback = markVideoReady(this.playback, generation, durationMs);
         if (this.playback.phase === VideoPlaybackPhase.READY) {
           this.notify('视频已就绪');
+          // 点进视频页即视为明确播放意图：就绪后自动起播，无需再点播放按钮。
+          this.play();
         }
       },
       onPosition: (positionMs: number): void => {
-        if (!this.active || generation !== this.playback.generation) {
+        // 原生播放器在最近一次定位完成前仍可能上报旧位置。
+        if (!this.active || generation !== this.playback.generation || this.pendingSeek !== undefined) {
           return;
         }
         this.playback = updateVideoPosition(this.playback, generation, positionMs);
@@ -215,6 +233,7 @@ export class VideoPlaybackController {
     if (!this.active || generation !== this.playback.generation) {
       return;
     }
+    this.pendingSeek = undefined;
     this.playback = failVideo(this.playback, generation);
     this.notify(message);
   }

@@ -62,7 +62,6 @@ import {
   answerDoubleTapActionLabel,
   AnswerEndorsementDisplay,
   AppPreferencesStore,
-  defaultSpeechPreferences,
   AuthorBadge,
   BlockedFeedHistoryGateway,
   BlockingRuleGateway,
@@ -98,11 +97,14 @@ import {
   AnswerSwitchStyle,
   Answer,
   Article,
+  ArticleExportSource,
+  exportSourceFromAnswer,
+  exportSourceFromArticle,
   DEFAULT_THEME_COLOR,
   onThemeColor,
   themeColorContainerColor
 } from 'data';
-import { parseZhihuHtml, ReaderBlock, ReaderBlockKind } from 'reader';
+import { ReaderBlockKind } from 'reader';
 import {
   BlockingActionContext,
   BlockingActionController,
@@ -140,12 +142,23 @@ import { performConfirmHaptic } from '../platform/HapticFeedback';
 import { ShareOutcome, SharePayloadKind, ShareTextPayload } from '../platform/ShareContracts';
 import { hdsMaterial } from '@kit.UIDesignKit';
 import { GlassCapsule } from './components/MaterialCanvas';
-import { getSpeechPlaybackService, SpeechPlaybackStatus } from '../platform/SpeechPlaybackService';
+import { ReadingPlayerCapsule } from './components/ReadingPlayerCapsule';
+import { hasReadingSession, isReadingItem, startReadingFrom, stopReading } from './ReadingPlayerRuntime';
+import {
+  feedReadingItem,
+  loadNextPageForReading,
+  ReadingContentKind,
+  ReadingQueueItem,
+  recordReadingSourceOpen
+} from './ReadingQueue';
 import { accumulateAnswerSwitchDrag } from './AnswerSwitchGesture';
 import { readerBottomInsetVp, readerCompactActions } from './ReaderViewportLayout';
 import { SegmentPill } from './components/SegmentPill';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { adaptiveOverlayWidth, isWideOverlayContainer, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP, ADAPTIVE_OVERLAY_MENU_WIDTH_VP } from '../common/style/AdaptiveOverlayLayout';
+import { ArticleExportService } from '../platform/ArticleExportService';
+import { ExportDeliveryOutcome } from '../platform/ExportFileDelivery';
+import { ArticleExportSheet } from './ArticleExportSheet';
 
 let answerPaneSequence: number = 0;
 
@@ -219,6 +232,10 @@ struct ContentDetailPage {
   /** 底部操作栏实测高度（vp）：悬浮按钮下拖下限 = 默认底距 - 栏高 - 间隔。 */
   private bottomActionLeftArea: Area | undefined = undefined;
   private bottomActionRightArea: Area | undefined = undefined;
+  /** 朗读胶囊所在行的布局区域，与操作胶囊区域一起算出两侧缩进，让胶囊外缘与下方操作胶囊对齐。 */
+  private readingCapsuleRowArea: Area | undefined = undefined;
+  @State private readingCapsuleInsetStartVp: number = -1;
+  @State private readingCapsuleInsetEndVp: number = -1;
   @State private bottomActionBarHeightVp: number = 0;
   @StorageProp('systemFontSizeScale') @Watch('onSystemFontSizeScaleChanged') private systemFontSizeScale: number = 1;
   @StorageProp('readerActiveRouteKey') @Watch('onReaderOwnerChanged') private readerVisibleOwner: string = '';
@@ -269,6 +286,10 @@ struct ContentDetailPage {
   onBack: () => void = (): void => {
   };
   @State private phase: ContentDetailPhase = ContentDetailPhase.IDLE;
+  @State private exportSheetShown: boolean = false;
+  @State private exportSheetBusy: boolean = false;
+  @State private activeExportSource: ArticleExportSource | undefined = undefined;
+  private readonly articleExportService: ArticleExportService = new ArticleExportService();
   @State private content: LoadedContentDetail | undefined = undefined;
   @State private errorMessage: string = '';
   @State private requiresLogin: boolean = false;
@@ -333,7 +354,7 @@ struct ContentDetailPage {
   @StorageProp('answerSwitchStyle') private answerSwitchStyle: string = AnswerSwitchStyle.SLIDE;
   @StorageProp('fabOpacity') private fabOpacity: number = 100;
   @StorageProp('shareActionMode') private shareActionMode: string = 'ask';
-  @StorageProp('speechPlaybackTick') private speechPlaybackTick: number = 0;
+  @StorageProp('readingPlayerTick') private readingPlayerTick: number = 0;
   @StorageProp('pageTurnSwitchAnswer') private pageTurnSwitchAnswer: boolean = true;
   @State private chromeHiddenByScroll: boolean = false;
   private lastContentScrollOffset: number = 0;
@@ -995,6 +1016,30 @@ struct ContentDetailPage {
               this.segmentSheetPid = '';
               this.segmentSheetMarkIndex = -1;
             }
+          }
+        })
+      Column()
+        .bindSheet(this.exportSheetShown && this.activeExportSource !== undefined, this.articleExportSheetBuilder(), {
+          preferType: isWideOverlayContainer(this.answerViewportWidthVp) ? SheetType.CENTER : SheetType.BOTTOM,
+          width: isWideOverlayContainer(this.answerViewportWidthVp)
+            ? adaptiveOverlayWidth(this.answerViewportWidthVp, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP) : '100%',
+          height: SheetSize.FIT_CONTENT,
+          dragBar: !isWideOverlayContainer(this.answerViewportWidthVp),
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onWillDismiss: (action: DismissSheetAction): void => {
+            if (this.exportSheetBusy) {
+              return;
+            }
+            action.dismiss();
+          },
+          onDisappear: (): void => {
+            if (this.exportSheetShown) {
+              this.exportSheetShown = false;
+            }
+            this.exportSheetBusy = false;
+            this.activeExportSource = undefined;
           }
         })
       // 全屏图片查看器叠层：置于根 Stack 最后一个子节点，盖住正文/底部操作栏；
@@ -2320,6 +2365,42 @@ struct ContentDetailPage {
       if (this.interactionErrorMessage.length > 0) {
         this.interactionStatusRow()
       }
+      // 连续朗读播放胶囊：叠在收藏/评论/更多操作胶囊这一侧的上方，随智感握姿换边（无朗读时不占位）。
+      if (this.readingSessionActive()) {
+        Row() {
+          // 换边复用底部胶囊的换位过渡（位移 + 淡入淡出、同一弹簧曲线），与操作胶囊同步滑动。
+          if (this.gripFollowActions && this.gripIsLeftHand()) {
+            Row() {
+              ReadingPlayerCapsule({ useMaterial: this.immersiveMaterialSupported })
+            }
+            .transition(this.gripSwapTransition(240))
+
+            Blank()
+              .layoutWeight(1)
+          } else {
+            Blank()
+              .layoutWeight(1)
+
+            Row() {
+              ReadingPlayerCapsule({ useMaterial: this.immersiveMaterialSupported })
+            }
+            .transition(this.gripSwapTransition(-240))
+          }
+        }
+        .width('100%')
+        // 只在对齐的一侧用测得的缩进（另一侧留页边距）：两侧都缩进会把胶囊挤成从操作胶囊左缘起排，右侧时就成了左对齐。
+        .padding({
+          left: this.gripFollowActions && this.gripIsLeftHand() && this.readingCapsuleInsetStartVp >= 0 ?
+            this.readingCapsuleInsetStartVp : 16,
+          right: !(this.gripFollowActions && this.gripIsLeftHand()) && this.readingCapsuleInsetEndVp >= 0 ?
+            this.readingCapsuleInsetEndVp : 16
+        })
+        .hitTestBehavior(HitTestMode.Transparent)
+        .onAreaChange((_oldArea: Area, newArea: Area): void => {
+          this.readingCapsuleRowArea = newArea;
+          this.updateReadingCapsuleInsets();
+        })
+      }
       Row({ space: $r('app.float.spacing_small') }) {
         if (this.kind === ContentDetailKind.QUESTION) {
           // 智感握姿对问题页同样生效：收藏/评论/更多等操作胶囊吸附握持侧，关注问题胶囊留在另一侧；
@@ -2327,7 +2408,10 @@ struct ContentDetailPage {
           if (this.gripFollowActions && this.gripIsLeftHand()) {
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionLeftArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionLeftArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 this.questionRightActions()
               }
             }
@@ -2338,7 +2422,10 @@ struct ContentDetailPage {
 
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionRightArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionRightArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 if (this.followController !== undefined) {
                   this.followQuestionAction()
                 }
@@ -2347,7 +2434,10 @@ struct ContentDetailPage {
               .transition(this.gripSwapTransition(-240))
           } else {
             GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionLeftArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionLeftArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
               if (this.followController !== undefined) {
                 this.followQuestionAction()
               }
@@ -2357,7 +2447,10 @@ struct ContentDetailPage {
               .layoutWeight(1)
 
             GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionRightArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionRightArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
               this.questionRightActions()
             }
           }
@@ -2368,7 +2461,10 @@ struct ContentDetailPage {
             // GlassCapsule 是自定义组件不能链式通用属性，过渡挂在内容自适应的包裹容器上。
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionLeftArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionLeftArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 this.answerRightActions()
               }
             }
@@ -2379,7 +2475,10 @@ struct ContentDetailPage {
 
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionRightArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionRightArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 this.answerVoteCapsule()
               }
             }
@@ -2387,7 +2486,10 @@ struct ContentDetailPage {
           } else {
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionLeftArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionLeftArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 this.answerVoteCapsule()
               }
             }
@@ -2398,7 +2500,10 @@ struct ContentDetailPage {
 
             Row() {
               GlassCapsule({ useMaterial: this.immersiveMaterialSupported,
-                onBoundsMeasured: (area: Area): void => { this.bottomActionRightArea = area; } }) {
+                onBoundsMeasured: (area: Area): void => {
+                  this.bottomActionRightArea = area;
+                  this.updateReadingCapsuleInsets();
+                } }) {
                 this.answerRightActions()
               }
             }
@@ -2549,8 +2654,10 @@ struct ContentDetailPage {
       maskColor: '#99000000',
       backgroundColor: $r('app.color.surface_background'),
       onDisappear: (): void => {
-        if (this.actionMenuShown) {
-          this.actionMenuShown = false;
+        this.actionMenuShown = false;
+        // 等更多菜单完全退场后再挂载导出面板，避免两个半模态遮罩重叠。
+        if (this.activeExportSource !== undefined) {
+          this.exportSheetShown = true;
         }
       }
     })
@@ -2675,6 +2782,24 @@ struct ContentDetailPage {
     }
   }
 
+  /** 连续朗读续载：问题页回答列表按本页当前排序再加载一页，返回全部回答条目。 */
+  private async loadMoreAnswersForReading(): Promise<Array<ReadingQueueItem>> {
+    const controller = this.answersController;
+    if (controller !== undefined) {
+      await loadNextPageForReading((): boolean => controller.snapshot().loadingMore,
+        (): Promise<void> => controller.loadMore());
+    }
+    const questionId = this.activeContentId;
+    const items: Array<ReadingQueueItem> = [];
+    (controller?.snapshot().items ?? []).forEach((entry: ChannelContentItem): void => {
+      const item = feedReadingItem(entry.feedItem, questionId);
+      if (item !== undefined) {
+        items.push(item);
+      }
+    });
+    return items;
+  }
+
   private usesAnswerCardSurface(): boolean {
     return this.feedCardStyle === FeedCardStyle.CARD;
   }
@@ -2699,6 +2824,11 @@ struct ContentDetailPage {
         radius: this.usesAnswerCardSurface() ? $r('app.float.card_radius') : 0
       })
       .accessibilityText('打开回答').onClick((): void => {
+        // 连续朗读来源：问题页点开的回答按本页回答顺序续读。
+        recordReadingSourceOpen(`question:${this.activeContentId}`,
+          (this.answersController?.snapshot().items ?? []).map((entry: ChannelContentItem) =>
+            feedReadingItem(entry.feedItem, this.activeContentId)), feedReadingItem(item.feedItem, this.activeContentId),
+          (): Promise<Array<ReadingQueueItem>> => this.loadMoreAnswersForReading());
         // 偏好为连续阅读时直接进连续流（计划 §2.2：继承问题 ID、排序与所点回答）。
         if (AppStorage.get<string>('answerReadingMode') === 'continuous') {
           this.navigate({ name: AppDestinationName.CONTINUOUS_ANSWER,
@@ -3528,7 +3658,7 @@ struct ContentDetailPage {
 
       Flex({ wrap: FlexWrap.Wrap }) {
         if (this.kind === ContentDetailKind.ANSWER || this.kind === ContentDetailKind.ARTICLE) {
-          this.menuQuickAction(this.isCurrentContentSpeaking() ? '停止朗读' : '朗读',
+          this.menuQuickAction(this.isCurrentContentSpeaking() ? '停止朗读' : '连续朗读',
             $r('sys.symbol.headphones'), 'detail_menu_speech', this.isCurrentContentSpeaking(), (): void => {
               this.actionMenuShown = false;
               void this.toggleSpeechPlayback();
@@ -3557,6 +3687,25 @@ struct ContentDetailPage {
       }
       .width('100%')
       .padding({ top: 8, bottom: 8 })
+
+      if (this.kind === ContentDetailKind.ANSWER || this.kind === ContentDetailKind.ARTICLE) {
+        this.menuSettingRow('导出文章 (Markdown、图片、HTML、PDF)', $r('sys.symbol.download'),
+          'detail_menu_export', true, this.currentExportSource() !== undefined, (): void => {
+            const source = this.currentExportSource();
+            if (source === undefined) {
+              this.showMenuToast('内容未加载完成');
+              return;
+            }
+            this.activeExportSource = source;
+            this.actionMenuShown = false;
+          })
+
+        this.menuSettingRow('分享 Markdown 正文', $r('sys.symbol.share'),
+          'detail_menu_share_markdown', true, this.currentExportSource() !== undefined, (): void => {
+            this.actionMenuShown = false;
+            void this.shareCurrentMarkdownBody();
+          })
+      }
 
       if (this.kind === ContentDetailKind.ANSWER) {
         this.menuSettingRow('切换到连续阅读', $r('sys.symbol.list_bullet'), 'detail_menu_continuous_reading',
@@ -3756,6 +3905,57 @@ struct ContentDetailPage {
     }
   }
 
+  private currentExportSource(): ArticleExportSource | undefined {
+    const content = this.content;
+    if (content === undefined) {
+      return undefined;
+    }
+    if (content.kind === ContentDetailKind.ANSWER) {
+      return exportSourceFromAnswer(content.value, contentContextTitle(content));
+    }
+    if (content.kind === ContentDetailKind.ARTICLE) {
+      return exportSourceFromArticle(content.value);
+    }
+    return undefined;
+  }
+
+  private async shareCurrentMarkdownBody(): Promise<void> {
+    const source = this.currentExportSource();
+    if (source === undefined) {
+      this.showMenuToast('内容未加载完成');
+      return;
+    }
+    const context = getAbilityContext();
+    if (context === undefined) {
+      this.showMenuToast('当前没有可用于分享的活动窗口，请返回应用后重试');
+      return;
+    }
+    try {
+      const outcome = await this.articleExportService.shareMarkdown(context, source);
+      if (outcome === ExportDeliveryOutcome.SAVED) {
+        this.showMenuToast('已打开系统分享面板');
+      }
+    } catch (_error) {
+      this.showMenuToast('分享 Markdown 正文失败，请重试');
+    }
+  }
+
+  @Builder
+  private articleExportSheetBuilder() {
+    if (this.activeExportSource !== undefined) {
+      ArticleExportSheet({
+        source: this.activeExportSource,
+        commentRepositoryFactory: this.hotCommentRepositoryFactory,
+        onExportingChanged: (exporting: boolean): void => {
+          this.exportSheetBusy = exporting;
+        },
+        onDismiss: (): void => {
+          this.exportSheetShown = false;
+        }
+      })
+    }
+  }
+
   private copyContentLink(): void {
     const content = this.content;
     if (content === undefined) {
@@ -3777,33 +3977,63 @@ struct ContentDetailPage {
     }
   }
 
-  private isCurrentContentSpeaking(): boolean {
-    const _tick = this.speechPlaybackTick;
-    const snapshot = getSpeechPlaybackService().getSnapshot();
-    return (snapshot.status === SpeechPlaybackStatus.INITIALIZING ||
-      snapshot.status === SpeechPlaybackStatus.SPEAKING) && snapshot.contentId === this.activeContentId;
+  /**
+   * 朗读胶囊对齐：外缘与收藏/评论/更多胶囊对齐——胶囊在右侧时右缘对齐，智感握姿换到左侧时左缘对齐。
+   * 两侧缩进取自操作胶囊相对本行的位置（GlassCapsule 上报的就是玻璃外缘）。
+   */
+  private updateReadingCapsuleInsets(): void {
+    const row = this.readingCapsuleRowArea;
+    const target = this.gripFollowActions && this.gripIsLeftHand() ? this.bottomActionLeftArea :
+      this.bottomActionRightArea;
+    if (row === undefined || target === undefined) {
+      return;
+    }
+    const rowX = Number(row.globalPosition.x ?? 0);
+    const rowWidth = Number(row.width);
+    const targetX = Number(target.globalPosition.x ?? 0);
+    const targetWidth = Number(target.width);
+    if (!(rowWidth > 0) || !(targetWidth > 0)) {
+      return;
+    }
+    const start = Math.max(0, targetX - rowX);
+    const end = Math.max(0, rowX + rowWidth - (targetX + targetWidth));
+    if (Math.abs(start - this.readingCapsuleInsetStartVp) > 0.5) {
+      this.readingCapsuleInsetStartVp = start;
+    }
+    if (Math.abs(end - this.readingCapsuleInsetEndVp) > 0.5) {
+      this.readingCapsuleInsetEndVp = end;
+    }
   }
 
+  private readingSessionActive(): boolean {
+    const _tick = this.readingPlayerTick;
+    return hasReadingSession();
+  }
+
+  private isCurrentContentSpeaking(): boolean {
+    const _tick = this.readingPlayerTick;
+    const kind = this.kind === ContentDetailKind.ANSWER ? ReadingContentKind.ANSWER :
+      (this.kind === ContentDetailKind.ARTICLE ? ReadingContentKind.ARTICLE : ReadingContentKind.QUESTION);
+    return isReadingItem(kind, this.activeContentId);
+  }
+
+  /** 正在朗读本篇则停止；否则从本篇开始连续朗读（按点开时的来源列表或问题回答顺序续读）。 */
   private async toggleSpeechPlayback(): Promise<void> {
     const content = this.content;
     if (content === undefined) {
       return;
     }
-    const service = getSpeechPlaybackService();
     if (this.isCurrentContentSpeaking()) {
-      service.stop();
+      stopReading();
       this.showMenuToast('已停止朗读');
       return;
     }
-    const context = getAbilityContext();
     try {
-      const preferences = context === undefined ? defaultSpeechPreferences() :
-        await new AppPreferencesStore(context).loadSpeechPreferences();
-      const title = contentContextTitle(content).length > 0 ? contentContextTitle(content) :
-        contentDetailPageTitle(content.kind);
-      await service.speak(this.activeContentId, title, contentSpeechText(content), preferences);
-      const snapshot = service.getSnapshot();
-      this.showMenuToast(snapshot.status === SpeechPlaybackStatus.ERROR ? snapshot.message : '已开始朗读');
+      const failure = await startReadingFrom(contentReadingItem(this.activeContentId, content));
+      // 成功后由播放胶囊显示状态。
+      if (failure.length > 0) {
+        this.showMenuToast(failure);
+      }
     } catch (_error) {
       this.showMenuToast('朗读启动失败，请稍后重试');
     }
@@ -4246,6 +4476,7 @@ export struct AnswerDetailPage {
 
 @Component
 export struct ArticleDetailPage {
+  hotCommentRepositoryFactory: () => CommentRepository | undefined = () => undefined;
   contentId: string = '';
   repository: ContentRepository | undefined = undefined;
   /** 推荐阅读卡片站内元数据仓库：赞同/评论计数与资源类型（正文 link-card 展示）。 */
@@ -4272,6 +4503,7 @@ export struct ArticleDetailPage {
       kind: ContentDetailKind.ARTICLE,
       contentId: this.contentId,
       repository: this.repository,
+      hotCommentRepositoryFactory: this.hotCommentRepositoryFactory,
       linkCardMetaRepository: this.linkCardMetaRepository,
       openedContentStore: this.openedContentStore,
       historyUploader: this.historyUploader,
@@ -4347,32 +4579,14 @@ export function contentHtml(content: LoadedContentDetail): string {
   }
 }
 
-/** Core Speech Kit 输入：标题、作者和正文纯文本，图片/公式使用 ReaderDocument 的可读替代文本。 */
-export function contentSpeechText(content: LoadedContentDetail): string {
-  const parts: Array<string> = [];
-  const title = contentContextTitle(content);
-  if (title.length > 0) {
-    parts.push(title);
+/** 详情页内容转朗读队列条目。 */
+export function contentReadingItem(id: string, content: LoadedContentDetail): ReadingQueueItem {
+  if (content.kind === ContentDetailKind.ANSWER) {
+    return { kind: ReadingContentKind.ANSWER, id: id, title: contentContextTitle(content),
+      author: contentAuthorName(content).trim(), questionId: content.value.questionId };
   }
-  const author = contentAuthorName(content).trim();
-  if (author.length > 0) {
-    parts.push(`作者 ${author}`);
-  }
-  const blocks = parseZhihuHtml(contentHtml(content));
-  blocks.forEach((block: ReaderBlock): void => {
-    const text = block.text.trim();
-    if (text.length > 0) {
-      parts.push(text);
-    }
-  });
-  if (blocks.length === 0 &&
-    (content.kind === ContentDetailKind.ANSWER || content.kind === ContentDetailKind.ARTICLE)) {
-    const excerpt = content.value.excerpt.trim();
-    if (excerpt.length > 0) {
-      parts.push(excerpt);
-    }
-  }
-  return parts.join('。\n');
+  return { kind: content.kind === ContentDetailKind.ARTICLE ? ReadingContentKind.ARTICLE : ReadingContentKind.QUESTION,
+    id: id, title: contentContextTitle(content), author: contentAuthorName(content).trim(), questionId: '' };
 }
 
 export function contentEmptyMessage(content: LoadedContentDetail): string {

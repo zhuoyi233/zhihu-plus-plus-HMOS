@@ -22,25 +22,50 @@ import {
   collectionContentIdentity,
   CollectionContentItem,
   CollectionContentKind,
+  CollectionExportCancelledError,
+  CollectionExportPhase,
+  CollectionExportProgress,
   CollectionRepository,
   CollectionSummary,
+  ContentRepository,
   DEFAULT_THEME_COLOR,
   LoginSessionGateway,
   onThemeColor
 } from 'data';
 import {
+  consumeTopBarAction,
+  publishTopBarActionState,
+  removeTopBarActionState
+} from '../common/style/TopBarActionBus';
+import {
+  ADAPTIVE_OVERLAY_MENU_WIDTH_VP,
+  ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP,
+  adaptiveOverlayWidth,
+  isWideOverlayContainer
+} from '../common/style/AdaptiveOverlayLayout';
+import { ExportDeliveryOutcome } from '../platform/ExportFileDelivery';
+import {
+  CollectionExportDeliveryResult,
+  runCollectionHtmlZipExport
+} from '../platform/CollectionExportService';
+import {
   CollectionContentController,
   CollectionContentPhase,
   CollectionContentViewState
 } from './CollectionContentState';
+import { readingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 通栏 section（错误横幅/加载尾）的段间距：维持本页面既有 10vp 口径，不随卡片样式变化。 */
 const CHROME_SECTION_GAP_VP: number = 10;
+
+export const COLLECTION_CONTENT_TOP_BAR_ID: string = 'collection_content';
 
 @Component
 export struct CollectionContentPage {
   collectionId: string = '';
   repository: CollectionRepository | undefined = undefined;
+  exportCollectionRepositoryFactory: () => CollectionRepository | undefined = (): CollectionRepository | undefined => undefined;
+  exportContentRepositoryFactory: () => ContentRepository | undefined = (): ContentRepository | undefined => undefined;
   session: LoginSessionGateway | undefined = undefined;
   navigate: (destination: AppDestination) => void = (_destination: AppDestination): void => {
   };
@@ -65,6 +90,22 @@ export struct CollectionContentPage {
   private controller?: CollectionContentController;
   // 收藏项“更多”菜单：按内容稳定身份控制展开与关闭，返回栈重显后不残留。
   @State private contentMenuIdentity: string = '';
+  @StorageProp('topBarActionTick') @Watch('onTopBarActionTick') private topBarActionTick: number = 0;
+  @State private collectionActionsSheetShown: boolean = false;
+  @State private exportOptionsSheetShown: boolean = false;
+  @State private exportIncludeImages: boolean = true;
+  @State private exportProgressSheetShown: boolean = false;
+  @State private exportPhase: CollectionExportPhase = CollectionExportPhase.LOADING;
+  @State private exportTotalCount: number = 0;
+  @State private exportProcessedCount: number = 0;
+  @State private exportSuccessCount: number = 0;
+  @State private exportSkippedCount: number = 0;
+  @State private exportFailedCount: number = 0;
+  @State private exportCurrentTitle: string = '';
+  @State private exportResultMessage: string = '';
+  private activeExportCollectionRepo: CollectionRepository | undefined = undefined;
+  private activeExportContentRepo: ContentRepository | undefined = undefined;
+  private disposed: boolean = false;
   private readonly anchorRestorer: FeedAnchorRestorer = new FeedAnchorRestorer();
   // 首个可见条目的 flow 索引（onScrollIndex 采集），供样式/图片开关重排后恢复阅读位置。
   private firstVisibleFlowIndex: number = 0;
@@ -194,6 +235,8 @@ export struct CollectionContentPage {
   }
 
   aboutToAppear(): void {
+    this.disposed = false;
+    this.publishTopBar();
     // P3-7：返回栈重显（页面实例与状态保留）时 aboutToAppear 可能再次触发；
     // 控制器仍存活时直接复用，避免 loadInitial 清空列表并重载导致滚动位置丢失。
     if (this.controller !== undefined) {
@@ -219,11 +262,162 @@ export struct CollectionContentPage {
   }
 
   aboutToDisappear(): void {
+    this.disposed = true;
+    this.cancelActiveCollectionExport();
+    removeTopBarActionState(COLLECTION_CONTENT_TOP_BAR_ID);
     destinationScrollRegistry.unregister(destinationScrollKey(AppDestinationName.COLLECTION, this.collectionId),
       this.flowScroller);
     this.anchorRestorer.cancel();
     this.controller?.deactivate();
     this.controller = undefined;
+  }
+
+  private isCollectionExportRunning(): boolean {
+    return this.exportProgressSheetShown &&
+      (this.exportPhase === CollectionExportPhase.LOADING || this.exportPhase === CollectionExportPhase.EXPORTING);
+  }
+
+  private publishTopBar(): void {
+    const title = (this.collection?.title ?? '').trim();
+    publishTopBarActionState({
+      id: COLLECTION_CONTENT_TOP_BAR_ID,
+      available: true,
+      title: title,
+      text: '',
+      enabled: !this.isCollectionExportRunning()
+    });
+  }
+
+  private onTopBarActionTick(): void {
+    if (consumeTopBarAction(COLLECTION_CONTENT_TOP_BAR_ID)) {
+      if (!this.isCollectionExportRunning()) {
+        this.collectionActionsSheetShown = true;
+      }
+    }
+  }
+
+  private cancelActiveCollectionExport(): void {
+    this.activeExportCollectionRepo?.cancel();
+    this.activeExportContentRepo?.cancel();
+    this.activeExportCollectionRepo = undefined;
+    this.activeExportContentRepo = undefined;
+  }
+
+  private startCollectionHtmlExport(includeImages: boolean): void {
+    if (this.isCollectionExportRunning()) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    const collectionRepo = this.exportCollectionRepositoryFactory();
+    const contentRepo = this.exportContentRepositoryFactory();
+    if (context === undefined || collectionRepo === undefined || contentRepo === undefined) {
+      this.getUIContext().getPromptAction().showToast({
+        message: '导出服务暂不可用，请重试',
+        duration: 2200
+      });
+      return;
+    }
+
+    // 每次导出有独立仓库，已取消的请求不能在重试后重新变为有效。
+    const isCancelled = (): boolean => this.disposed || this.activeExportCollectionRepo !== collectionRepo;
+    this.activeExportCollectionRepo = collectionRepo;
+    this.activeExportContentRepo = contentRepo;
+    this.exportPhase = CollectionExportPhase.LOADING;
+    this.exportTotalCount = 0;
+    this.exportProcessedCount = 0;
+    this.exportSuccessCount = 0;
+    this.exportSkippedCount = 0;
+    this.exportFailedCount = 0;
+    this.exportCurrentTitle = '';
+    this.exportResultMessage = '';
+    this.exportProgressSheetShown = true;
+    this.publishTopBar();
+
+    void runCollectionHtmlZipExport({
+      context: context,
+      collectionId: this.collectionId,
+      initialCollectionTitle: this.collection?.title ?? '',
+      includeImages: includeImages,
+      collectionRepository: collectionRepo,
+      contentRepository: contentRepo,
+      onProgress: (progress: CollectionExportProgress): void => {
+        if (isCancelled()) {
+          return;
+        }
+        this.exportPhase = CollectionExportPhase.EXPORTING;
+        this.exportTotalCount = progress.totalCount;
+        this.exportProcessedCount = progress.processedCount;
+        this.exportSuccessCount = progress.successCount;
+        this.exportSkippedCount = progress.skippedCount;
+        this.exportFailedCount = progress.failedCount;
+        this.exportCurrentTitle = progress.currentTitle;
+      },
+      isCancelled: isCancelled
+    })
+      .then((result: CollectionExportDeliveryResult): void => {
+        if (isCancelled()) {
+          return;
+        }
+        this.activeExportCollectionRepo = undefined;
+        this.activeExportContentRepo = undefined;
+        if (result.isEmpty) {
+          this.exportPhase = CollectionExportPhase.EMPTY;
+          this.exportResultMessage = '收藏夹为空，或内容加载失败。';
+          this.publishTopBar();
+          return;
+        }
+        if (result.deliveryOutcome === ExportDeliveryOutcome.CANCELLED) {
+          this.exportProgressSheetShown = false;
+          this.publishTopBar();
+          return;
+        }
+        this.exportPhase = CollectionExportPhase.COMPLETE;
+        this.exportTotalCount = result.totalCount;
+        this.exportProcessedCount = result.totalCount;
+        this.exportSuccessCount = result.successCount;
+        this.exportSkippedCount = result.skippedCount;
+        this.exportFailedCount = result.failedCount;
+        this.exportCurrentTitle = '';
+        if (result.successCount > 0 && result.deliveryOutcome === ExportDeliveryOutcome.SAVED) {
+          this.exportResultMessage =
+            `已导出 ${result.successCount} 篇，跳过 ${result.skippedCount} 条，失败 ${result.failedCount} 条。\n文件已导出到所选位置`;
+        } else {
+          this.exportResultMessage =
+            `没有可导出的回答或文章，已跳过 ${result.skippedCount} 条，失败 ${result.failedCount} 条。`;
+        }
+        this.publishTopBar();
+      })
+      .catch((error: Error): void => {
+        if (isCancelled()) {
+          return;
+        }
+        this.activeExportCollectionRepo = undefined;
+        this.activeExportContentRepo = undefined;
+        if (error instanceof CollectionExportCancelledError) {
+          this.exportProgressSheetShown = false;
+          this.publishTopBar();
+          return;
+        }
+        this.exportPhase = CollectionExportPhase.FAILED;
+        this.exportResultMessage = error.message.trim().length > 0 ? error.message : '未知错误';
+        this.publishTopBar();
+      });
+  }
+
+  private exportPhaseHeading(): string {
+    if (this.exportPhase === CollectionExportPhase.LOADING) {
+      return '正在加载收藏夹条目';
+    }
+    if (this.exportPhase === CollectionExportPhase.EXPORTING) {
+      return `正在导出 ${this.exportProcessedCount} / ${this.exportTotalCount}`;
+    }
+    if (this.exportPhase === CollectionExportPhase.EMPTY) {
+      return '没有可导出的内容';
+    }
+    if (this.exportPhase === CollectionExportPhase.COMPLETE) {
+      return '导出完成';
+    }
+    return '导出失败';
   }
 
   build() {
@@ -274,6 +468,64 @@ export struct CollectionContentPage {
         })
         .onReachEnd(() => this.controller?.loadMore())
       }
+
+      Column()
+        .bindSheet(this.collectionActionsSheetShown, this.collectionActionsSheet(), {
+          preferType: isWideOverlayContainer(this.pageWidthVp) ? SheetType.POPUP : SheetType.BOTTOM,
+          width: isWideOverlayContainer(this.pageWidthVp)
+            ? adaptiveOverlayWidth(this.pageWidthVp, ADAPTIVE_OVERLAY_MENU_WIDTH_VP) : '100%',
+          height: SheetSize.FIT_CONTENT,
+          dragBar: !isWideOverlayContainer(this.pageWidthVp),
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onDisappear: (): void => {
+            if (this.collectionActionsSheetShown) {
+              this.collectionActionsSheetShown = false;
+            }
+          }
+        })
+
+      Column()
+        .bindSheet(this.exportOptionsSheetShown, this.collectionExportOptionsSheet(), {
+          preferType: SheetType.CENTER,
+          width: isWideOverlayContainer(this.pageWidthVp)
+            ? adaptiveOverlayWidth(this.pageWidthVp, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP) : '100%',
+          height: SheetSize.FIT_CONTENT,
+          dragBar: false,
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onDisappear: (): void => {
+            if (this.exportOptionsSheetShown) {
+              this.exportOptionsSheetShown = false;
+            }
+          }
+        })
+
+      Column()
+        .bindSheet(this.exportProgressSheetShown, this.collectionExportProgressSheet(), {
+          preferType: SheetType.CENTER,
+          width: isWideOverlayContainer(this.pageWidthVp)
+            ? adaptiveOverlayWidth(this.pageWidthVp, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP) : '100%',
+          height: SheetSize.FIT_CONTENT,
+          dragBar: false,
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onWillDismiss: (action: DismissSheetAction): void => {
+            if (this.isCollectionExportRunning()) {
+              return;
+            }
+            action.dismiss();
+          },
+          onDisappear: (): void => {
+            if (this.exportProgressSheetShown && !this.isCollectionExportRunning()) {
+              this.exportProgressSheetShown = false;
+              this.publishTopBar();
+            }
+          }
+        })
     }
     .id('collection_content_page')
     .alignItems(HorizontalAlign.Start)
@@ -360,7 +612,12 @@ export struct CollectionContentPage {
       showThumbnail: this.showFeedThumbnail,
       cardTestId: `collection_content_${item.kind}_${item.id}`,
       footerTestId: `collection_content_footer_${item.kind}_${item.id}`,
-      onOpen: (): void => this.navigate(collectionContentDestination(item)),
+      onOpen: (): void => {
+        recordReadingSourceOpen(`collection:${this.collectionId}`, this.items.map((entry: CollectionContentItem) =>
+          readingQueueItem(entry.kind, entry.id, entry.title, entry.authorName)),
+          readingQueueItem(item.kind, item.id, item.title, item.authorName));
+        this.navigate(collectionContentDestination(item));
+      },
       moreSlot: (): void => {
         this.contentMenuButton(item)
       }
@@ -446,6 +703,240 @@ export struct CollectionContentPage {
     .layoutWeight(1)
   }
 
+  @Builder
+  private collectionActionsSheet() {
+    Column({ space: 12 }) {
+      Row() {
+        Text('收藏夹操作')
+          .fontSize($r('app.float.heading_font_size'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.primary_text'))
+          .layoutWeight(1)
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(18)
+            .fontColor([$r('app.color.primary_text')])
+        }
+        .id('collection_actions_close')
+        .width(40)
+        .height(40)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText('关闭收藏夹操作')
+        .onClick((): void => {
+          this.collectionActionsSheetShown = false;
+        })
+      }
+      .width('100%')
+
+      Row({ space: 14 }) {
+        SymbolGlyph($r('sys.symbol.archivebox'))
+          .fontSize(22)
+          .fontColor([$r('app.color.primary_text')])
+        Column({ space: 2 }) {
+          Text('全部导出HTML')
+            .fontSize($r('app.float.body_font_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.primary_text'))
+            .width('100%')
+          Text('批量导出本收藏夹内的全部回答与文章为离线 HTML 压缩包')
+            .fontSize($r('app.float.caption_font_size'))
+            .fontColor($r('app.color.secondary_text'))
+            .width('100%')
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(16)
+          .fontColor([$r('app.color.secondary_text')])
+      }
+      .id('collection_content_export_action')
+      .width('100%')
+      .padding({ left: 16, right: 14, top: 14, bottom: 14 })
+      .borderRadius(14)
+      .backgroundColor($r('app.color.control_background'))
+      .enabled(!this.isCollectionExportRunning())
+      .onClick((): void => {
+        this.collectionActionsSheetShown = false;
+        this.exportIncludeImages = true;
+        setTimeout((): void => {
+          this.exportOptionsSheetShown = true;
+        }, 80);
+      })
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 16, bottom: 24 })
+  }
+
+  @Builder
+  private collectionExportOptionsSheet() {
+    Column({ space: 16 }) {
+      Text('导出收藏夹 HTML')
+        .id('collection_export_options_title')
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.primary_text'))
+        .width('100%')
+
+      Row({ space: 12 }) {
+        Checkbox({ name: 'collection_export_include_images' })
+          .id('collection_content_export_include_images_checkbox')
+          .select(this.exportIncludeImages)
+          .selectedColor(this.resolvedThemeColor)
+          .shape(CheckBoxShape.ROUNDED_SQUARE)
+          .onChange((checked: boolean): void => {
+            this.exportIncludeImages = checked;
+          })
+        Column({ space: 4 }) {
+          Text('导出图片（更慢）')
+            .fontSize($r('app.float.body_font_size'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.primary_text'))
+            .width('100%')
+          Text('勾选可离线查看图片，否则只保存图片链接。')
+            .fontSize($r('app.float.caption_font_size'))
+            .fontColor($r('app.color.secondary_text'))
+            .lineHeight(18)
+            .width('100%')
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+      }
+      .id('collection_content_export_include_images')
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 12, bottom: 12 })
+      .borderRadius(12)
+      .backgroundColor($r('app.color.control_background'))
+      .alignItems(VerticalAlign.Center)
+      .onClick((): void => {
+        this.exportIncludeImages = !this.exportIncludeImages;
+      })
+
+      Row({ space: 12 }) {
+        Button('取消')
+          .id('collection_content_export_cancel')
+          .layoutWeight(1)
+          .height(44)
+          .borderRadius(12)
+          .backgroundColor($r('app.color.control_background'))
+          .fontColor($r('app.color.primary_text'))
+          .onClick((): void => {
+            this.exportOptionsSheetShown = false;
+          })
+        Button('开始导出')
+          .id('collection_content_export_confirm')
+          .layoutWeight(1)
+          .height(44)
+          .borderRadius(12)
+          .backgroundColor(this.resolvedThemeColor)
+          .fontColor(onThemeColor(this.resolvedThemeColor))
+          .onClick((): void => {
+            const includeImages = this.exportIncludeImages;
+            this.exportOptionsSheetShown = false;
+            setTimeout((): void => {
+              this.startCollectionHtmlExport(includeImages);
+            }, 80);
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 20, bottom: 24 })
+  }
+
+  @Builder
+  private collectionExportProgressSheet() {
+    Column({ space: 14 }) {
+      Text(this.isCollectionExportRunning() ? '正在导出收藏夹' : this.exportPhaseHeading())
+        .id('collection_export_progress_title')
+        .fontSize(20)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.primary_text'))
+        .width('100%')
+
+      Text(this.exportPhaseHeading())
+        .fontSize($r('app.float.body_font_size'))
+        .fontColor($r('app.color.primary_text'))
+        .width('100%')
+
+      if (this.exportCurrentTitle.trim().length > 0 && this.isCollectionExportRunning()) {
+        Text(`当前：${this.exportCurrentTitle}`)
+          .fontSize($r('app.float.secondary_font_size'))
+          .fontColor($r('app.color.secondary_text'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+
+      if (this.exportPhase === CollectionExportPhase.LOADING) {
+        Row({ space: 10 }) {
+          LoadingProgress()
+            .width(24)
+            .height(24)
+            .color(this.resolvedThemeColor)
+          Text('请稍候...')
+            .fontSize($r('app.float.secondary_font_size'))
+            .fontColor($r('app.color.secondary_text'))
+        }
+        .width('100%')
+      } else {
+        Progress({
+          value: this.exportProcessedCount,
+          total: Math.max(1, this.exportTotalCount),
+          type: ProgressType.Linear
+        })
+          .width('100%')
+          .color(this.resolvedThemeColor)
+          .backgroundColor($r('app.color.control_background'))
+      }
+
+      Text(`成功 ${this.exportSuccessCount} · 跳过 ${this.exportSkippedCount} · 失败 ${this.exportFailedCount}`)
+        .id('collection_export_counts')
+        .fontSize($r('app.float.secondary_font_size'))
+        .fontColor($r('app.color.secondary_text'))
+        .width('100%')
+
+      if (this.exportResultMessage.trim().length > 0) {
+        Text(this.exportResultMessage)
+          .id('collection_export_result_message')
+          .fontSize($r('app.float.secondary_font_size'))
+          .fontColor($r('app.color.primary_text'))
+          .lineHeight(20)
+          .width('100%')
+      }
+
+      if (this.isCollectionExportRunning()) {
+        Button('取消导出')
+          .id('collection_export_abort')
+          .width('100%')
+          .height(44)
+          .borderRadius(12)
+          .backgroundColor($r('app.color.control_background'))
+          .fontColor($r('app.color.primary_text'))
+          .onClick((): void => {
+            this.cancelActiveCollectionExport();
+            this.exportProgressSheetShown = false;
+            this.publishTopBar();
+          })
+      } else {
+        Button('确定')
+          .id('collection_export_done')
+          .width('100%')
+          .height(44)
+          .borderRadius(12)
+          .backgroundColor(this.resolvedThemeColor)
+          .fontColor(onThemeColor(this.resolvedThemeColor))
+          .onClick((): void => {
+            this.exportProgressSheetShown = false;
+            this.publishTopBar();
+          })
+      }
+    }
+    .width('100%')
+    .padding({ left: 20, right: 20, top: 20, bottom: 24 })
+  }
+
   private applyState(state: CollectionContentViewState): void {
     this.phase = state.phase;
     this.collection = state.collection;
@@ -454,6 +945,7 @@ export struct CollectionContentPage {
     this.canLoadMore = state.canLoadMore;
     this.requiresLogin = state.requiresLogin;
     this.errorMessage = state.errorMessage ?? '';
+    this.publishTopBar();
     this.rebuildFlowLayout(false);
   }
 }

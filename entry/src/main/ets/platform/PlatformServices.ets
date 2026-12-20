@@ -27,9 +27,4 @@ export interface MediaPlaybackService {
   release(): void;
 }
 
-export interface SpeechService {
-  speak(text: string): Promise<void>;
-  pause(): void;
-  resume(): void;
-  stop(): void;
-}
+/** 连续朗读使用系统朗读控件 TextReader（Speech Kit），见 pages/ReadingPlayerRuntime。 */

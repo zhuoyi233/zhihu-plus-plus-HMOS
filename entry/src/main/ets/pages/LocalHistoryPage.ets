@@ -32,6 +32,7 @@ import {
   ReadHistoryPhase,
   ReadHistoryViewState
 } from './ReadHistoryState';
+import { readingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 通栏 section（隐私说明）的段间距：维持本页面既有 10vp 口径。 */
 const CHROME_SECTION_GAP_VP: number = 10;
@@ -353,7 +354,12 @@ export struct LocalHistoryPage {
       showThumbnail: this.showFeedThumbnail,
       cardTestId: `local_history_card_${item.contentKey}`,
       footerTestId: `local_history_footer_${item.contentKey}`,
-      onOpen: (): void => this.onOpen({ kind: item.kind, id: item.id }),
+      onOpen: (): void => {
+        recordReadingSourceOpen('history:local', this.viewState.items.map((entry: ReadHistoryItem) =>
+          readingQueueItem(entry.kind, entry.id, entry.title, entry.authorName)),
+          readingQueueItem(item.kind, item.id, item.title, item.authorName));
+        this.onOpen({ kind: item.kind, id: item.id });
+      },
       moreSlot: (): void => {
         this.localMenuButton(item)
       }
