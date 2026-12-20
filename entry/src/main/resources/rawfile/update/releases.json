@@ -1,5 +1,20 @@
 [
   {
+    "tag_name": "HMOSv0.6.1",
+    "name": "HMOSv0.6.1",
+    "html_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/tag/HMOSv0.6.1",
+    "published_at": "2026-12-20T15:17:24Z",
+    "body": "# ZhihuPlusPlus-HMOS v0.6.1\n\n本次更新以**连续朗读与内容导出**为重点，支持按列表顺序接着听、将回答和文章保存到本地，也可以批量导出收藏夹。自 v0.6.0 起，发版准备前共 6 个提交。\n\n## 🎧 连续朗读\n\n- 从回答、文章或想法的更多菜单启动连续朗读，也可以在连续阅读页从当前回答开始听。\n- 从推荐、关注、搜索、收藏、历史或用户主页打开内容后，按原列表顺序续读。从问题页进入则按当前回答排序续读。\n- 自动跳过已读回答，每次最多可听 100 条。推荐、关注、问题回答列表和用户主页支持读完当前页后继续加载。\n- 可以选择朗读标题、作者、正文、发布时间、点赞数和评论等内容，调整朗读顺序，并预览模板。\n- 点按播放胶囊即可暂停、切到下一条或停止朗读。展开系统朗读面板可调节语速和音色，后台播放时也能从系统播控中心操作。\n- 感谢 [@zixiiu](https://github.com/zixiiu) 实现连续朗读、朗读模板和播放胶囊（[#138](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/138)）。\n\n## 📦 回答、文章与收藏夹导出\n\n- 回答和文章可保存为 PDF、离线 HTML 或长图，也可以复制或分享 Markdown。\n- 导出长图时可选择图片宽度，还可以把热门评论和正文一起保存。\n- 收藏夹支持将回答和文章批量导出为 HTML，打包成 ZIP 文件，导出过程中可查看进度或取消。\n- 感谢 [@Mochasu123](https://github.com/Mochasu123) 实现回答和文章的多格式导出及收藏夹批量导出（[#136](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/136)）。\n\n## 🎬 视频播放\n\n- 进入播放页后，视频加载就绪即自动播放，暂停时也能点按或拖动进度条。\n- 进度条的调节步长从 1 秒缩短到 0.1 秒，跳转时定位到最接近目标时间的视频帧，减少回退到上一关键帧造成的偏差。\n- 拖动时滑块和时间显示跟随手指移动，连续拖动以最后一次选择的位置为准，避免滑块跳回旧位置。\n- 修复导航标题栏拦截点击、顶部控制按钮无响应的问题。点击关闭按钮即可退出播放页，无需等待屏幕旋转完成。\n- 退出全屏时恢复进入前的屏幕旋转设置，解决折叠屏展开后被锁在竖屏的问题。\n- 感谢 [@ShiyuanLin](https://github.com/ShiyuanLin) 改进视频自动播放、进度条操作与全屏退出体验（[#135](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/135)）。\n\n## 📖 预加载与阅读偏好\n\n- 首页提前加载下一页及回答、文章正文，阅读时优先准备下一答和相关评论，减少刷新和切答时的等待。\n- 可在外观设置中关闭预加载，或将缓存上限设为 512 MB、2 GB 或 4 GB。修复应用长时间停留在后台后首页预加载失效的问题。\n- 正文滚动手感可分档调整，切换回答时可选位移跟手、淡入淡出或新页盖上三种动画。\n- 回答底部可直接写评论，也可以设置热评展示条数。\n- 感谢 [@Songchi-web](https://github.com/Songchi-web) 实现分级预加载，并新增正文滚动、切答动画和热评展示等阅读偏好（[#130](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/130)）。\n\n## 🎨 外观与导航\n\n- 首页搜索栏新增描边、玻璃胶囊和实底三种样式，描边和实底颜色跟随主题色。\n- 关注页的页签下划线跟随手势滑动，关注动态和用户主页卡片会标明发表、赞同、回答等动作。\n- 问题回答列表、用户主页、搜索结果、收藏夹和消息列表统一跟随卡片或分割线样式设置。\n- 登录表单靠上排列，弹出键盘时保留协议和登录按钮的操作空间，登录声明增加标题和阅读进度。\n- 感谢 [@Songchi-web](https://github.com/Songchi-web) 提供三种首页搜索栏样式并改善登录页的键盘避让（[#130](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/130)）。\n- 感谢 [@zixiiu](https://github.com/zixiiu) 改进关注页滑动指示、动态标识和列表样式（[#140](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/140)）。\n\n## 🐞 问题修复\n\n- 修复部分大圆角设备上详情页顶部被裁切、深色模式下顶栏菜单图标看不清的问题。\n- 修复部分用户动态加载失败和关注推荐卡片缺少动作说明的问题。\n- 感谢 [@zixiiu](https://github.com/zixiiu) 修复大圆角设备的顶部裁切和深色模式下的图标对比度问题（[#140](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/140)）。\n\n## 📥 下载与安装\n\n1. 下载下方附件 `ZhihuPlusPlus-HMOS-v0.6.1-unsigned.hap`\n2. 使用 [小白调试助手](https://github.com/likuai2010/auto-installer) 或 [HoKit](https://github.com/yabi-zzh/HoKit/releases) 自行签名\n3. 覆盖安装即可升级，原有登录状态、设置与历史数据会保留\n\n> [!IMPORTANT]\n> 要求设备系统为 **HarmonyOS 6.1.0（API 23）及以上**。\n> 连续朗读使用 HarmonyOS 系统朗读控件，可用音色取决于设备上的语音服务与资源。\n> 本项目非知乎官方产品，内容来自知乎网站，服务端接口变化可能导致部分功能失效。\n",
+    "assets": [
+      {
+        "name": "ZhihuPlusPlus-HMOS-v0.6.1-unsigned.hap",
+        "browser_download_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/download/HMOSv0.6.1/ZhihuPlusPlus-HMOS-v0.6.1-unsigned.hap",
+        "size": 4505705,
+        "sha256": "570253de86e9d22dd543dfe83da19c85a27e834907f4e581fcce92f991cb1bdb"
+      }
+    ]
+  },
+  {
     "tag_name": "HMOSv0.6.0",
     "name": "HMOSv0.6.0",
     "html_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/tag/HMOSv0.6.0",
