@@ -176,6 +176,8 @@ struct Index {
   private videoRepository?: VideoRepository = undefined;
   @State private followRepository?: FollowRepository = undefined;
   @State private collectionRepository?: CollectionRepository = undefined;
+  private exportCollectionRepositoryFactory: () => CollectionRepository | undefined = () => undefined;
+  private exportContentRepositoryFactory: () => ContentRepository | undefined = () => undefined;
   @State private commentRepository?: CommentRepository = undefined;
   private notificationRepositoryFactory?: () => MobileNotificationRepository = undefined;
   @State private notificationSettings?: NotificationSettingsGateway = undefined;
@@ -276,6 +278,10 @@ struct Index {
       this.segmentCommentRepositoryHttpClient = new ZhihuHttpClient(session);
       this.followRepository = new DefaultFollowRepository(new ZhihuHttpClient(session));
       this.collectionRepository = new DefaultCollectionRepository(new ZhihuHttpClient(session));
+      this.exportCollectionRepositoryFactory = (): CollectionRepository =>
+        new DefaultCollectionRepository(new ZhihuHttpClient(session));
+      this.exportContentRepositoryFactory = (): ContentRepository =>
+        new DefaultContentRepository(new ZhihuHttpClient(session));
       this.commentRepository = new DefaultCommentRepository(new ZhihuHttpClient(session));
       this.notificationRepositoryFactory = (): MobileNotificationRepository => new DefaultMobileNotificationRepository(
         new ZhihuMobileHttpClient(session));
@@ -541,6 +547,7 @@ struct Index {
     ArticleDetailPage({
       contentId: id,
       repository: this.articleRepository,
+      hotCommentRepositoryFactory: this.hotCommentRepositoryFactory,
       linkCardMetaRepository: this.linkCardMetaRepository,
       openedContentStore: this.openedContentStore,
       historyUploader: this.readHistoryUploader,
@@ -659,6 +666,8 @@ struct Index {
     CollectionContentPage({
       collectionId: id,
       repository: this.collectionRepository,
+      exportCollectionRepositoryFactory: this.exportCollectionRepositoryFactory,
+      exportContentRepositoryFactory: this.exportContentRepositoryFactory,
       session: this.session,
       navigate: navigate,
       onBack: onBack
@@ -854,7 +863,8 @@ struct Index {
       historyUploader: this.readHistoryUploader,
       rules: this.blockingRuleStore,
       history: this.blockedFeedHistoryStore,
-      blockingMatcher: this.contentBlockingMatcher
+      blockingMatcher: this.contentBlockingMatcher,
+      exportCommentRepositoryFactory: this.hotCommentRepositoryFactory
     });
   }
 

@@ -127,6 +127,12 @@ import commentTextTest from './CommentText.test';
 import pinDetailLayoutTest from './PinDetailLayout.test';
 import pinBlockDialogStateTest from './PinBlockDialogState.test';
 import pinMetaTextTest from './PinMetaText.test';
+import articleExportFileNamesTest from './ArticleExportFileNames.test';
+import articleExportSanitizerTest from './ArticleExportSanitizer.test';
+import articleExportTemplateTest from './ArticleExportTemplate.test';
+import articleExportMarkdownTest from './ArticleExportMarkdown.test';
+import articleExportImagesTest from './ArticleExportImages.test';
+import collectionExportRunnerTest from './CollectionExportRunner.test';
 
 export default function testsuite(): void {
   feedWaterfallLayoutTest();
@@ -258,4 +264,10 @@ export default function testsuite(): void {
   pinBlockDialogStateTest();
   pinMetaTextTest();
   readingExperienceTest();
+  articleExportFileNamesTest();
+  articleExportSanitizerTest();
+  articleExportTemplateTest();
+  articleExportMarkdownTest();
+  articleExportImagesTest();
+  collectionExportRunnerTest();
 }

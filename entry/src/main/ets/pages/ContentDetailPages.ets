@@ -96,6 +96,9 @@ import {
   AnswerSwitchStyle,
   Answer,
   Article,
+  ArticleExportSource,
+  exportSourceFromAnswer,
+  exportSourceFromArticle,
   DEFAULT_THEME_COLOR,
   onThemeColor,
   themeColorContainerColor
@@ -144,6 +147,9 @@ import { readerBottomInsetVp, readerCompactActions } from './ReaderViewportLayou
 import { SegmentPill } from './components/SegmentPill';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { adaptiveOverlayWidth, isWideOverlayContainer, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP, ADAPTIVE_OVERLAY_MENU_WIDTH_VP } from '../common/style/AdaptiveOverlayLayout';
+import { ArticleExportService } from '../platform/ArticleExportService';
+import { ExportDeliveryOutcome } from '../platform/ExportFileDelivery';
+import { ArticleExportSheet } from './ArticleExportSheet';
 
 let answerPaneSequence: number = 0;
 
@@ -267,6 +273,10 @@ struct ContentDetailPage {
   onBack: () => void = (): void => {
   };
   @State private phase: ContentDetailPhase = ContentDetailPhase.IDLE;
+  @State private exportSheetShown: boolean = false;
+  @State private exportSheetBusy: boolean = false;
+  @State private activeExportSource: ArticleExportSource | undefined = undefined;
+  private readonly articleExportService: ArticleExportService = new ArticleExportService();
   @State private content: LoadedContentDetail | undefined = undefined;
   @State private errorMessage: string = '';
   @State private requiresLogin: boolean = false;
@@ -991,6 +1001,30 @@ struct ContentDetailPage {
               this.segmentSheetPid = '';
               this.segmentSheetMarkIndex = -1;
             }
+          }
+        })
+      Column()
+        .bindSheet(this.exportSheetShown && this.activeExportSource !== undefined, this.articleExportSheetBuilder(), {
+          preferType: isWideOverlayContainer(this.answerViewportWidthVp) ? SheetType.CENTER : SheetType.BOTTOM,
+          width: isWideOverlayContainer(this.answerViewportWidthVp)
+            ? adaptiveOverlayWidth(this.answerViewportWidthVp, ADAPTIVE_OVERLAY_TASK_MAX_WIDTH_VP) : '100%',
+          height: SheetSize.FIT_CONTENT,
+          dragBar: !isWideOverlayContainer(this.answerViewportWidthVp),
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onWillDismiss: (action: DismissSheetAction): void => {
+            if (this.exportSheetBusy) {
+              return;
+            }
+            action.dismiss();
+          },
+          onDisappear: (): void => {
+            if (this.exportSheetShown) {
+              this.exportSheetShown = false;
+            }
+            this.exportSheetBusy = false;
+            this.activeExportSource = undefined;
           }
         })
       // 全屏图片查看器叠层：置于根 Stack 最后一个子节点，盖住正文/底部操作栏；
@@ -2544,8 +2578,10 @@ struct ContentDetailPage {
       maskColor: '#99000000',
       backgroundColor: $r('app.color.surface_background'),
       onDisappear: (): void => {
-        if (this.actionMenuShown) {
-          this.actionMenuShown = false;
+        this.actionMenuShown = false;
+        // 等更多菜单完全退场后再挂载导出面板，避免两个半模态遮罩重叠。
+        if (this.activeExportSource !== undefined) {
+          this.exportSheetShown = true;
         }
       }
     })
@@ -3537,6 +3573,25 @@ struct ContentDetailPage {
       .width('100%')
       .padding({ top: 8, bottom: 8 })
 
+      if (this.kind === ContentDetailKind.ANSWER || this.kind === ContentDetailKind.ARTICLE) {
+        this.menuSettingRow('导出文章 (Markdown、图片、HTML、PDF)', $r('sys.symbol.download'),
+          'detail_menu_export', true, this.currentExportSource() !== undefined, (): void => {
+            const source = this.currentExportSource();
+            if (source === undefined) {
+              this.showMenuToast('内容未加载完成');
+              return;
+            }
+            this.activeExportSource = source;
+            this.actionMenuShown = false;
+          })
+
+        this.menuSettingRow('分享 Markdown 正文', $r('sys.symbol.share'),
+          'detail_menu_share_markdown', true, this.currentExportSource() !== undefined, (): void => {
+            this.actionMenuShown = false;
+            void this.shareCurrentMarkdownBody();
+          })
+      }
+
       if (this.kind === ContentDetailKind.ANSWER) {
         this.menuSettingRow('切换到连续阅读', $r('sys.symbol.list_bullet'), 'detail_menu_continuous_reading',
           true, true, (): void => {
@@ -3732,6 +3787,57 @@ struct ContentDetailPage {
   private showMenuToast(message: string): void {
     if (message.length > 0) {
       this.getUIContext().getPromptAction().showToast({ message: message });
+    }
+  }
+
+  private currentExportSource(): ArticleExportSource | undefined {
+    const content = this.content;
+    if (content === undefined) {
+      return undefined;
+    }
+    if (content.kind === ContentDetailKind.ANSWER) {
+      return exportSourceFromAnswer(content.value, contentContextTitle(content));
+    }
+    if (content.kind === ContentDetailKind.ARTICLE) {
+      return exportSourceFromArticle(content.value);
+    }
+    return undefined;
+  }
+
+  private async shareCurrentMarkdownBody(): Promise<void> {
+    const source = this.currentExportSource();
+    if (source === undefined) {
+      this.showMenuToast('内容未加载完成');
+      return;
+    }
+    const context = getAbilityContext();
+    if (context === undefined) {
+      this.showMenuToast('当前没有可用于分享的活动窗口，请返回应用后重试');
+      return;
+    }
+    try {
+      const outcome = await this.articleExportService.shareMarkdown(context, source);
+      if (outcome === ExportDeliveryOutcome.SAVED) {
+        this.showMenuToast('已打开系统分享面板');
+      }
+    } catch (_error) {
+      this.showMenuToast('分享 Markdown 正文失败，请重试');
+    }
+  }
+
+  @Builder
+  private articleExportSheetBuilder() {
+    if (this.activeExportSource !== undefined) {
+      ArticleExportSheet({
+        source: this.activeExportSource,
+        commentRepositoryFactory: this.hotCommentRepositoryFactory,
+        onExportingChanged: (exporting: boolean): void => {
+          this.exportSheetBusy = exporting;
+        },
+        onDismiss: (): void => {
+          this.exportSheetShown = false;
+        }
+      })
     }
   }
 
@@ -4225,6 +4331,7 @@ export struct AnswerDetailPage {
 
 @Component
 export struct ArticleDetailPage {
+  hotCommentRepositoryFactory: () => CommentRepository | undefined = () => undefined;
   contentId: string = '';
   repository: ContentRepository | undefined = undefined;
   /** 推荐阅读卡片站内元数据仓库：赞同/评论计数与资源类型（正文 link-card 展示）。 */
@@ -4251,6 +4358,7 @@ export struct ArticleDetailPage {
       kind: ContentDetailKind.ARTICLE,
       contentId: this.contentId,
       repository: this.repository,
+      hotCommentRepositoryFactory: this.hotCommentRepositoryFactory,
       linkCardMetaRepository: this.linkCardMetaRepository,
       openedContentStore: this.openedContentStore,
       historyUploader: this.historyUploader,

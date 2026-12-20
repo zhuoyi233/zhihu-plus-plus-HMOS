@@ -42,6 +42,11 @@ import {
   ImmersiveMaterialMode
 } from './ImmersiveMaterialPreferences';
 import { DEFAULT_THEME_COLOR, normalizeThemeColor } from './ThemeColors';
+import {
+  ARTICLE_EXPORT_IMAGE_WIDTH_KEY,
+  ArticleExportImageWidth,
+  articleExportImageWidthFromSetting
+} from '../export/ArticleExportModels';
 
 const PREFERENCES_NAME = 'app_preferences';
 const THEME_MODE_KEY = 'theme_mode';
@@ -675,6 +680,12 @@ function normalizeSearchHistory(history: Array<string>): Array<string> {
     }
   });
   return items.slice(0, SEARCH_HISTORY_MAX_SIZE);
+}
+
+export function decodeArticleExportImageWidthValue(
+  value: preferences.ValueType
+): ArticleExportImageWidth {
+  return articleExportImageWidthFromSetting(typeof value === 'string' ? value : undefined);
 }
 
 export class AppPreferencesStore implements BlockingPreferencesGateway, NotificationSettingsGateway,
@@ -1630,6 +1641,40 @@ export class AppPreferencesStore implements BlockingPreferencesGateway, Notifica
         throw new Error(appPreferencesFailureMessage('Notification preferences save', error));
       }
       throw new Error(appPreferencesFailureMessage('Notification preferences save', undefined));
+    }
+  }
+
+  /** 导出图片版心宽度（键与存储值对齐上游 articleExportImageWidth: Narrow / Standard / Wide）。 */
+  async loadArticleExportImageWidth(): Promise<ArticleExportImageWidth> {
+    await this.saveQueue;
+    try {
+      const store = await preferences.getPreferences(this.context, PREFERENCES_NAME);
+      const value = await store.get(ARTICLE_EXPORT_IMAGE_WIDTH_KEY, ArticleExportImageWidth.STANDARD);
+      return decodeArticleExportImageWidthValue(value);
+    } catch (error) {
+      const detail = error instanceof Error ? error : undefined;
+      throw new Error(appPreferencesFailureMessage('Article export image width load', detail));
+    }
+  }
+
+  saveArticleExportImageWidth(width: ArticleExportImageWidth): Promise<void> {
+    const normalized = articleExportImageWidthFromSetting(width);
+    const operation = this.saveQueue.then(
+      (): Promise<void> => this.writeArticleExportImageWidth(normalized),
+      (): Promise<void> => this.writeArticleExportImageWidth(normalized)
+    );
+    this.saveQueue = operation.then((): void => {}, (): void => {});
+    return operation;
+  }
+
+  private async writeArticleExportImageWidth(width: ArticleExportImageWidth): Promise<void> {
+    try {
+      const store = await preferences.getPreferences(this.context, PREFERENCES_NAME);
+      await store.put(ARTICLE_EXPORT_IMAGE_WIDTH_KEY, width);
+      await store.flush();
+    } catch (error) {
+      const detail = error instanceof Error ? error : undefined;
+      throw new Error(appPreferencesFailureMessage('Article export image width save', detail));
     }
   }
 }

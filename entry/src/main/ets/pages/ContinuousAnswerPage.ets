@@ -6,11 +6,13 @@ import {
   AnswerDoubleTapAction,
   answerDoubleTapActionLabel,
   AppPreferencesStore,
+  ArticleExportSource,
   BlockableContentSummary,
   BlockedFeedHistoryGateway,
   BlockingRuleGateway,
   ChannelContentItem,
   CollectionRepository,
+  CommentRepository,
   ContentBlockingMatcher,
   ContentBlockingSession,
   defaultSpeechPreferences,
@@ -21,6 +23,7 @@ import {
   createReaderPositionStore,
   DEFAULT_THEME_COLOR,
   effectiveSegmentMeta,
+  exportSourceFromAnswer,
   FollowRepository,
   LinkCardMeta,
   LinkCardMetaRepository,
@@ -52,6 +55,9 @@ import {
 import { HarmonyOSCapabilities } from '../common/platform/HarmonyOSCapabilities';
 import { FLOATING_TITLE_BAR_OFFSET, ROOT_TITLE_BAR_CONTENT_HEIGHT } from './AppPageChrome';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
+import { ArticleExportService } from '../platform/ArticleExportService';
+import { ExportDeliveryOutcome } from '../platform/ExportFileDelivery';
+import { ArticleExportSheet } from './ArticleExportSheet';
 import { createSystemShareService } from '../platform/SystemShareService';
 import { performConfirmHaptic } from '../platform/HapticFeedback';
 import { ShareOutcome, SharePayloadKind, ShareTextPayload } from '../platform/ShareContracts';
@@ -233,6 +239,10 @@ export struct ContinuousAnswerPage {
   history: BlockedFeedHistoryGateway | undefined = undefined;
   /** 内容屏蔽匹配器：屏蔽成功后对已加载摘要与全文重过滤（对齐分页仓库语义）。 */
   blockingMatcher: ContentBlockingMatcher | undefined = undefined;
+  exportCommentRepositoryFactory: () => CommentRepository | undefined = (): CommentRepository | undefined => undefined;
+  @State private activeExportSource: ArticleExportSource | undefined = undefined;
+  @State private exportSheetBusy: boolean = false;
+  private readonly articleExportService: ArticleExportService = new ArticleExportService();
 
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   @StorageProp('contentBlockSpacing') private blockSpacingPercent: number = 100;
@@ -1428,6 +1438,61 @@ export struct ContinuousAnswerPage {
     }
   }
 
+  private exportSourceForAnswer(answerId: string): ArticleExportSource | undefined {
+    const answer = this.scheduler?.record(answerId)?.answer;
+    if (answer === undefined) {
+      return undefined;
+    }
+    return exportSourceFromAnswer(answer, this.questionTitle);
+  }
+
+  private openAnswerExportSheet(answerId: string): void {
+    const source = this.exportSourceForAnswer(answerId);
+    if (source === undefined) {
+      this.toast('内容未加载完成');
+      return;
+    }
+    this.activeExportSource = source;
+  }
+
+  private async shareAnswerMarkdown(answerId: string): Promise<void> {
+    const source = this.exportSourceForAnswer(answerId);
+    if (source === undefined) {
+      this.toast('内容未加载完成');
+      return;
+    }
+    const context = getAbilityContext();
+    if (context === undefined) {
+      this.toast('暂时无法打开分享面板');
+      return;
+    }
+    try {
+      const outcome = await this.articleExportService.shareMarkdown(context, source);
+      if (outcome === ExportDeliveryOutcome.SAVED) {
+        this.toast('已打开系统分享面板');
+      }
+    } catch (_error) {
+      this.toast('分享 Markdown 正文失败，请重试');
+    }
+  }
+
+  @Builder
+  private answerExportSheetBuilder() {
+    if (this.activeExportSource !== undefined) {
+      ArticleExportSheet({
+        source: this.activeExportSource,
+        commentRepositoryFactory: this.exportCommentRepositoryFactory,
+        onExportingChanged: (exporting: boolean): void => {
+          this.exportSheetBusy = exporting;
+        },
+        onDismiss: (): void => {
+          this.exportSheetBusy = false;
+          this.activeExportSource = undefined;
+        }
+      })
+    }
+  }
+
   private shareAnswer(answerId: string): void {
     const context = getAbilityContext();
     if (context === undefined) {
@@ -2025,6 +2090,26 @@ export struct ContinuousAnswerPage {
               this.keywordBlockVisible = false;
               this.keywordBlockInput = '';
             }
+          }
+        })
+
+      Column()
+        .bindSheet(this.activeExportSource !== undefined, this.answerExportSheetBuilder(), {
+          preferType: SheetType.BOTTOM,
+          height: SheetSize.FIT_CONTENT,
+          dragBar: true,
+          showClose: false,
+          maskColor: '#99000000',
+          backgroundColor: $r('app.color.surface_background'),
+          onWillDismiss: (action: DismissSheetAction): void => {
+            if (this.exportSheetBusy) {
+              return;
+            }
+            action.dismiss();
+          },
+          onDisappear: (): void => {
+            this.exportSheetBusy = false;
+            this.activeExportSource = undefined;
           }
         })
 
@@ -2941,6 +3026,18 @@ export struct ContinuousAnswerPage {
               value: '分享',
               action: (): void => {
                 this.shareAnswer(row.answerId);
+              }
+            },
+            {
+              value: '导出文章 (Markdown、图片、HTML、PDF)',
+              action: (): void => {
+                this.openAnswerExportSheet(row.answerId);
+              }
+            },
+            {
+              value: '分享 Markdown 正文',
+              action: (): void => {
+                void this.shareAnswerMarkdown(row.answerId);
               }
             },
             {
