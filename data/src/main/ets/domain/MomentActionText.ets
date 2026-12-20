@@ -68,6 +68,30 @@ export function zhihuVerbActionText(verb: string | undefined): string | undefine
   }
 }
 
+/**
+ * 是否为「原创内容」动作：发起者就是内容作者（发表文章、回答问题、提出问题、发布想法/视频）。
+ * 这类卡片下方已有作者行，调用方可据此在动作文案里省略发起者姓名。
+ */
+export function isOriginalContentVerb(verb: string | undefined): boolean {
+  const normalized = (verb ?? '').trim().toUpperCase();
+  switch (normalized) {
+    case 'ANSWER_CREATE':
+    case 'MEMBER_ANSWER_QUESTION':
+    case 'ARTICLE_CREATE':
+    case 'MEMBER_CREATE_ARTICLE':
+    case 'QUESTION_CREATE':
+    case 'MEMBER_ASK_QUESTION':
+    case 'PIN_CREATE':
+    case 'MEMBER_CREATE_PIN':
+    case 'ZVIDEO_CREATE':
+    case 'MEMBER_CREATE_VIDEO':
+    case 'MEMBER_CREATE_ZVIDEO':
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** 从动态条目中提取动作发起者名称（actors[0].name / actor.name / source.actor_text）。 */
 export function extractMomentActorName(object: JsonObjectValue): string | undefined {
   const actors = object.get('actors');
@@ -106,6 +130,19 @@ export function extractSourceActionText(object: JsonObjectValue): string | undef
   }
   const text = jsonString(source.get('action_text'))?.trim();
   return text !== undefined && text.length > 0 ? text : undefined;
+}
+
+/**
+ * 从动态条目的 source 对象提取 action_type。
+ * 关注推荐（/moments_v3）条目没有顶层 verb，动作类型（如 MEMBER_CREATE_ARTICLE）只在这里给出。
+ */
+export function extractSourceActionType(object: JsonObjectValue): string | undefined {
+  const source = jsonObject(object.get('source'));
+  if (source === undefined) {
+    return undefined;
+  }
+  const type = jsonString(source.get('action_type'))?.trim();
+  return type !== undefined && type.length > 0 ? type : undefined;
 }
 
 /**

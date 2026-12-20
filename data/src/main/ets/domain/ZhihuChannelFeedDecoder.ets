@@ -24,7 +24,12 @@ import {
   parseStrictJson,
   StrictJsonError
 } from 'core';
-import { decodeFeedPage, DomainDecodeError, DomainDecodeFailureKind } from './ZhihuDomainDecoder';
+import {
+  decodeFeedPage,
+  DomainDecodeError,
+  DomainDecodeFailureKind,
+  FeedDecodeOptions
+} from './ZhihuDomainDecoder';
 import { htmlExcerptToText } from './HtmlExcerpt';
 
 function root(json: string, label: string): JsonObjectValue {
@@ -120,7 +125,7 @@ function firstChildThumbnail(item: JsonObjectValue): string {
   return '';
 }
 
-export function decodeChannelContentPage(json: string): ChannelFeedPage {
+export function decodeChannelContentPage(json: string, options?: FeedDecodeOptions): ChannelFeedPage {
   const object = root(json, 'Feed');
   const data = requiredArray(object, 'data', 'feed.data');
   const targetsByItemId: Map<string, JsonObjectValue> = new Map<string, JsonObjectValue>();
@@ -158,7 +163,7 @@ export function decodeChannelContentPage(json: string): ChannelFeedPage {
       }
     }
   });
-  const decoded: FeedPage = decodeFeedPage(json);
+  const decoded: FeedPage = decodeFeedPage(json, options);
   const items: Array<ChannelFeedItem> = decoded.items.map((item: FeedItem): ChannelContentItem => {
     if (!/^\d{1,30}$/.test(item.target.id)) {
       throw invalid('feed.target.id 缺少有效十进制 ID');

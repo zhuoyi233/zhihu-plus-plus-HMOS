@@ -12,6 +12,7 @@ import {
   ContentBlockingSession
 } from '../data/BlockingRuleStore';
 import { decodeChannelContentPage, decodeDailyFeedPage } from '../domain/ZhihuChannelFeedDecoder';
+import { FeedDecodeOptions } from '../domain/ZhihuDomainDecoder';
 import { PageCursor } from '../domain/DomainModels';
 import { HttpFailure, HttpFailureKind } from '../network/HttpFailure';
 import { ZhihuHttpClient, ZhihuHttpResponse } from '../network/ZhihuHttpClient';
@@ -144,6 +145,15 @@ export function canonicalChannelFeedCursorKey(source: ChannelFeedSource, cursor?
   return `${source}:${baseUrl}?${parts.join('&')}`;
 }
 
+/** 关注推荐流的原创内容卡片已展示作者行，动作文案不再重复拼接发起者姓名。 */
+function channelFeedDecodeOptions(source: ChannelFeedSource): FeedDecodeOptions | undefined {
+  if (source !== ChannelFeedSource.FOLLOWING_RECOMMEND) {
+    return undefined;
+  }
+  const options: FeedDecodeOptions = { omitActorForOriginalContent: true };
+  return options;
+}
+
 function terminalCursor(cursor: PageCursor): PageCursor {
   return {
     isEnd: true,
@@ -217,7 +227,7 @@ export class DefaultChannelFeedRepository implements ChannelFeedRepository {
     }
     const decodedPage = source === ChannelFeedSource.DAILY
       ? decodeDailyFeedPage(response.body)
-      : decodeChannelContentPage(response.body);
+      : decodeChannelContentPage(response.body, channelFeedDecodeOptions(source));
     const visibleItems = await this.filterBlockedItems(decodedPage.items);
     if (requestGeneration !== this.generation) {
       throw new ChannelFeedRepositoryFailure(ChannelFeedRepositoryFailureKind.CANCELLED);

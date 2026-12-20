@@ -6,6 +6,7 @@ import {
   BlockingRuleKind,
   canonicalChannelFeedCursorKey,
   ChannelFeedItemKind,
+  ChannelFeedPage,
   ChannelFeedRepositoryFailure,
   ChannelFeedRepositoryFailureKind,
   ChannelFeedSource,
@@ -16,6 +17,7 @@ import {
   decodeChannelContentPage,
   decodeDailyFeedPage,
   decodeQuestionAnswerFeedPage,
+  FeedDecodeOptions,
   FOLLOWING_FEED_BASE_URL,
   FOLLOWING_RECOMMEND_FEED_BASE_URL,
   HOT_FEED_BASE_URL,
@@ -154,6 +156,11 @@ class TitleBlockingMatcher implements ContentBlockingMatcher {
     this.createSessionCount += 1;
     return Promise.resolve(new TitleBlockingSession(this.summaries));
   }
+}
+
+function actionTextOf(page: ChannelFeedPage, index: number): string | undefined {
+  const item = page.items[index];
+  return item !== undefined && item.kind === ChannelFeedItemKind.CONTENT ? item.feedItem.actionText : undefined;
 }
 
 const FOLLOW_PAGE = '{"data":[{"type":"moments_feed","id":"follow-wrapper","moment_desc":"张三赞同了回答",' +
@@ -542,6 +549,51 @@ export default function channelFeedRepositoryTest(): void {
       } else {
         expect(false).assertTrue();
       }
+    });
+
+    it('omitsActorForOriginalContentOnlyInFollowingRecommend', 0, async () => {
+      // 关注推荐（moments_v3）条目没有顶层 verb：动作类型在 source.action_type，发起者在 source.actor。
+      const json = '{"data":[' +
+        '{"id":"m1","type":"moments_feed",' +
+        '"source":{"action_type":"MEMBER_VOTEUP_ANSWER","action_text":"赞同了回答","actor":{"name":"张三"}},' +
+        '"target":{"type":"answer","id":"101","question":{"title":"问题一"},"excerpt":"摘要"}},' +
+        '{"id":"m2","type":"moments_feed",' +
+        '"source":{"action_type":"MEMBER_CREATE_ARTICLE","action_text":"发表了文章","actor":{"name":"李四"}},' +
+        '"target":{"type":"article","id":"102","title":"文章二","excerpt":"摘要"}},' +
+        '{"id":"m3","verb":"ANSWER_CREATE","actors":[{"name":"王五"}],' +
+        '"target":{"type":"answer","id":"104","question":{"title":"问题三"},"excerpt":"摘要"}}' +
+        '],"paging":{"is_end":true}}';
+      // 默认解码保持原行为：动作文案带发起者姓名。
+      const defaults: ChannelFeedPage = decodeChannelContentPage(json);
+      expect(defaults.items.length).assertEqual(3);
+      expect(actionTextOf(defaults, 0)).assertEqual('张三 赞同了回答');
+      expect(actionTextOf(defaults, 1)).assertEqual('李四 发表了文章');
+      expect(actionTextOf(defaults, 2)).assertEqual('王五 回答了问题');
+
+      const recommendedOptions: FeedDecodeOptions = { omitActorForOriginalContent: true };
+      const recommended: ChannelFeedPage = decodeChannelContentPage(json, recommendedOptions);
+      // 非原创动作（赞同别人的回答）仍带发起者；原创内容只保留动作。
+      expect(actionTextOf(recommended, 0)).assertEqual('张三 赞同了回答');
+      expect(actionTextOf(recommended, 1)).assertEqual('发表了文章');
+      expect(actionTextOf(recommended, 2)).assertEqual('回答了问题');
+
+      const factory = new SequenceChannelTransportFactory([
+        new ChannelOutcome(new TestHttpResponse(200, json)),
+        new ChannelOutcome(new TestHttpResponse(200, json)),
+        new ChannelOutcome(new TestHttpResponse(200, json))
+      ]);
+      // 关注推荐接口要求登录态，三条路径都带测试 Cookie 提供者。
+      const client = new ZhihuHttpClient(new ChannelCookieProvider(), factory);
+      const activities = await new DefaultChannelFeedRepository(client).loadPage(ChannelFeedSource.FOLLOWING);
+      const followingRecommend = await new DefaultChannelFeedRepository(client)
+        .loadPage(ChannelFeedSource.FOLLOWING_RECOMMEND);
+      const hot = await new DefaultChannelFeedRepository(client).loadPage(ChannelFeedSource.HOT);
+      // 只有关注推荐流省略；关注动态与热榜保持原行为。
+      expect(actionTextOf(activities, 1)).assertEqual('李四 发表了文章');
+      expect(actionTextOf(followingRecommend, 0)).assertEqual('张三 赞同了回答');
+      expect(actionTextOf(followingRecommend, 1)).assertEqual('发表了文章');
+      expect(actionTextOf(followingRecommend, 2)).assertEqual('回答了问题');
+      expect(actionTextOf(hot, 1)).assertEqual('李四 发表了文章');
     });
   });
 }
