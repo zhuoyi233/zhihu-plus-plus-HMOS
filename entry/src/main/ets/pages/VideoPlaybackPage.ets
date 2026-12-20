@@ -16,8 +16,10 @@ import { RepositoryVideoSourceResolver } from './RepositoryVideoSourceResolver';
 import { takeVideoPlaybackContext, VideoPlaybackContext } from './VideoPlaybackHandoff';
 import { window } from '@kit.ArkUI';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
+import { HarmonyVideoFullscreenTarget, VideoFullscreenController } from './VideoFullscreenController';
 
 const CONTROLS_HIDE_DELAY_MS: number = 3000;
+const videoFullscreen = new VideoFullscreenController();
 
 @Component
 export struct VideoPlaybackPage {
@@ -33,6 +35,11 @@ export struct VideoPlaybackPage {
   @State private surfaceReady: boolean = false;
   @State private controlsVisible: boolean = true;
   @State private landscapeFullScreen: boolean = false;
+  // 进度条本地交互位置：非空期间进度条显示该值，避免外部播放进度把滑块拽回（拖拽/点按跟手）。
+  @State private scrubPositionMs: number | undefined = undefined;
+  private seekInteractionId: number = 0;
+  private lastSeekClickTargetMs: number = -1;
+  private lastSeekClickAtMs: number = 0;
   @StorageProp('statusBarHeight') private statusBarHeightVp: number = 0;
   private readonly surfaceController: XComponentController = new XComponentController();
   private controller: VideoPlaybackController | undefined = undefined;
@@ -52,7 +59,7 @@ export struct VideoPlaybackPage {
   aboutToDisappear(): void {
     this.appeared = false;
     this.clearControlsHideTimer();
-    this.restorePortraitDisplay();
+    this.restoreOrientationDisplay();
     this.releaseController();
   }
 
@@ -130,16 +137,16 @@ export struct VideoPlaybackPage {
               .onClick((): void => this.togglePlayback())
             if (this.viewState.playback.durationMs > 0) {
               Slider({
-                value: this.viewState.playback.positionMs,
+                value: this.scrubPositionMs ?? this.viewState.playback.positionMs,
                 min: 0,
                 max: this.viewState.playback.durationMs,
-                step: 1000
+                step: 100
               })
                 .id('video_playback_seek')
                 .layoutWeight(1)
                 .enabled(this.canSeek())
-                .onChange((value: number): void => this.controller?.seek(Math.floor(value)))
-              Text(`${this.formatDuration(this.viewState.playback.positionMs)} / ${this.formatDuration(this.viewState.playback.durationMs)}`)
+                .onChange((value: number, mode: SliderChangeMode): void => this.onSeekChanged(value, mode))
+              Text(`${this.formatDuration(this.scrubPositionMs ?? this.viewState.playback.positionMs)} / ${this.formatDuration(this.viewState.playback.durationMs)}`)
                 .id('video_playback_progress')
                 .fontSize($r('app.float.secondary_font_size'))
                 .fontColor(Color.White)
@@ -184,6 +191,41 @@ export struct VideoPlaybackPage {
     this.controller?.play();
   }
 
+  // 进度条交互：拖拽期间本地跟随手指位置（避免被外部进度更新拽回），
+  // 抬手或点按轨道时提交一次 seek，并保持显示目标位置直到 seek 写回，
+  // 修复“点进度条没反应/滑块回跳”的问题；任何交互都会重置控制条自动隐藏计时。
+  private onSeekChanged(value: number, mode: SliderChangeMode): void {
+    this.showControls();
+    const targetMs = Math.floor(value);
+    if (mode === SliderChangeMode.Begin || mode === SliderChangeMode.Moving) {
+      this.seekInteractionId += 1;
+      this.lastSeekClickTargetMs = -1;
+      this.scrubPositionMs = targetMs;
+      return;
+    }
+    // 点按可能同时产生 Click 和 End，只忽略与刚才点按成对的 End。
+    const now = Date.now();
+    if (mode === SliderChangeMode.End && targetMs === this.lastSeekClickTargetMs &&
+      now - this.lastSeekClickAtMs < 500) {
+      this.lastSeekClickTargetMs = -1;
+      return;
+    }
+    const controller = this.controller;
+    if (controller === undefined) {
+      this.scrubPositionMs = undefined;
+      return;
+    }
+    this.lastSeekClickTargetMs = mode === SliderChangeMode.Click ? targetMs : -1;
+    this.lastSeekClickAtMs = now;
+    const interactionId = ++this.seekInteractionId;
+    this.scrubPositionMs = targetMs;
+    controller.seek(targetMs).then((): void => {
+      if (interactionId === this.seekInteractionId) {
+        this.scrubPositionMs = undefined;
+      }
+    });
+  }
+
   private toggleControls(): void {
     this.controlsVisible = !this.controlsVisible;
     if (this.controlsVisible) {
@@ -219,40 +261,32 @@ export struct VideoPlaybackPage {
   }
 
   private toggleLandscapeFullScreen(): void {
-    this.applyLandscapeFullScreen(!this.landscapeFullScreen);
     this.showControls();
-  }
-
-  private applyLandscapeFullScreen(enabled: boolean): void {
+    if (this.landscapeFullScreen) {
+      this.restoreOrientationDisplay();
+      return;
+    }
     const mainWindow = getAbilityContext()?.windowStage?.getMainWindowSync();
     if (mainWindow === undefined) {
       return;
     }
-    const orientation = enabled ? window.Orientation.LANDSCAPE : window.Orientation.PORTRAIT;
-    mainWindow.setPreferredOrientation(orientation)
-      .then((): Promise<void> => mainWindow.setWindowSystemBarEnable(
-        enabled ? [] : ['status', 'navigation']))
-      .then((): void => {
-        this.landscapeFullScreen = enabled;
-      })
-      .catch((_error: Object): void => {
-      });
+    this.landscapeFullScreen = true;
+    videoFullscreen.enter(new HarmonyVideoFullscreenTarget(mainWindow), window.Orientation.LANDSCAPE)
+      .catch((_error: Object): void => {});
   }
 
-  private restorePortraitDisplay(): void {
-    this.applyLandscapeFullScreen(false);
+  private restoreOrientationDisplay(): void {
+    if (!this.landscapeFullScreen) {
+      return;
+    }
+    this.landscapeFullScreen = false;
+    videoFullscreen.exit().catch((_error: Object): void => {});
   }
 
   private closePlayer(): void {
-    const mainWindow = getAbilityContext()?.windowStage?.getMainWindowSync();
-    if (mainWindow === undefined) {
-      this.onBack();
-      return;
-    }
-    mainWindow.setPreferredOrientation(window.Orientation.PORTRAIT)
-      .then((): Promise<void> => mainWindow.setWindowSystemBarEnable(['status', 'navigation']))
-      .then((): void => this.onBack())
-      .catch((_error: Object): void => this.onBack());
+    // 立即退出页面；方向与系统栏恢复由 aboutToDisappear 异步处理。
+    // 不再串在窗口 API promise 链后，避免 promise 卡住导致关闭按钮失效。
+    this.onBack();
   }
 
   private onSurfaceReady(): void {
@@ -303,6 +337,9 @@ export struct VideoPlaybackPage {
   }
 
   private releaseController(): void {
+    this.seekInteractionId += 1;
+    this.scrubPositionMs = undefined;
+    this.lastSeekClickTargetMs = -1;
     this.controller?.deactivate();
     this.controller = undefined;
   }
@@ -318,7 +355,9 @@ export struct VideoPlaybackPage {
   }
 
   private canSeek(): boolean {
-    return this.viewState.playback.phase === VideoPlaybackPhase.PLAYING;
+    return this.viewState.playback.phase === VideoPlaybackPhase.PLAYING ||
+      this.viewState.playback.phase === VideoPlaybackPhase.PAUSED ||
+      this.viewState.playback.phase === VideoPlaybackPhase.READY;
   }
 
   private showPlaybackMessage(): boolean {

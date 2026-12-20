@@ -39,7 +39,7 @@ function friendlyPhoneLoginMessage(raw: string, fallback: string): string {
 }
 
 /**
- * P3-10：手机号登录卡片（对齐上游 PhoneLoginPane）。
+ * P3-10：手机号登录表单（对齐上游 PhoneLoginPane）。
  * 流程：选择国家/地区 + 手机号 → 发送短信验证码（可能要求图形验证码）→ 输入验证码登录。
  *
  * 与大陆专用版本的差异（见 docs/phone-login-country-code-plan.md）：
@@ -90,19 +90,18 @@ export struct PhoneLoginPage {
 
   build() {
     Column({ space: $r('app.float.spacing_medium') }) {
-      Text('手机号登录')
-        .fontSize($r('app.float.heading_font_size'))
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.primary_text'))
-      Text('使用知乎官方 Android 登录协议。是否需要图形验证码由知乎风控实时决定。')
-        .fontSize($r('app.float.secondary_font_size'))
-        .fontColor($r('app.color.secondary_text'))
-
-      Row({ space: $r('app.float.spacing_small') }) {
+      Row() {
         this.regionEntry()
+        Divider()
+          .vertical(true)
+          .height(18)
+          .color($r('app.color.divider_color'))
         TextInput({ text: this.phone, placeholder: this.phonePlaceholder() })
           .id('phone_input')
           .type(InputType.PhoneNumber)
+          .backgroundColor(Color.Transparent)
+          .padding({ left: 12, right: 12 })
+          .constraintSize({ minHeight: 50 })
           .layoutWeight(1)
           .maxLength(64)
           .enabled(this.editable())
@@ -112,6 +111,8 @@ export struct PhoneLoginPage {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+      .backgroundColor($r('app.color.surface_background'))
+      .borderRadius($r('app.float.card_radius'))
 
       if (this.numberHint.length > 0) {
         Text(this.numberHint)
@@ -128,47 +129,54 @@ export struct PhoneLoginPage {
             .height(96)
             .objectFit(ImageFit.Contain)
             .backgroundColor($r('app.color.divider_color'))
-          TextInput({ text: this.captchaInput, placeholder: '图形验证码' })
-            .id('phone_captcha_input')
-            .maxLength(16)
-            .enabled(!this.isSendingDigits)
-            .onChange((value: string): void => {
-              this.captchaInput = value;
-            })
-          Row({ space: $r('app.float.spacing_medium') }) {
+          Row() {
+            TextInput({ text: this.captchaInput, placeholder: '图形验证码' })
+              .id('phone_captcha_input')
+              .layoutWeight(1)
+              .backgroundColor(Color.Transparent)
+              .constraintSize({ minHeight: 50 })
+              .maxLength(16)
+              .enabled(!this.isSendingDigits)
+              .onChange((value: string): void => {
+                this.captchaInput = value;
+              })
             Button('换一张')
               .id('phone_captcha_refresh')
-              .layoutWeight(1)
-              .fontSize($r('app.float.body_font_size'))
+              .constraintSize({ minHeight: 44 })
+              .fontSize($r('app.float.secondary_font_size'))
               .fontColor(this.resolvedThemeColor)
               .backgroundColor(Color.Transparent)
-              .border({ width: 1, color: this.resolvedThemeColor, radius: $r('app.float.card_radius') })
               .enabled(!this.isSendingDigits)
               .onClick((): void => {
                 this.refreshCaptchaImage();
               })
-            Button('验证并发送')
-              .backgroundColor(this.resolvedThemeColor)
-              .fontColor(onThemeColor(this.resolvedThemeColor))
-              .id('phone_captcha_submit')
-              .layoutWeight(1)
-              .fontSize($r('app.float.body_font_size'))
-              .enabled(this.captchaInput.trim().length > 0 && !this.isSendingDigits)
-              .onClick((): void => {
-                this.verifyCaptchaAndSend();
-              })
           }
           .width('100%')
+          .backgroundColor($r('app.color.surface_background'))
+          .borderRadius($r('app.float.card_radius'))
+          Button('验证并发送')
+            .backgroundColor(this.resolvedThemeColor)
+            .fontColor(onThemeColor(this.resolvedThemeColor))
+            .id('phone_captcha_submit')
+            .width('100%')
+            .constraintSize({ minHeight: 48 })
+            .fontSize($r('app.float.body_font_size'))
+            .enabled(this.captchaInput.trim().length > 0 && !this.isSendingDigits)
+            .onClick((): void => {
+              this.verifyCaptchaAndSend();
+            })
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%')
       }
 
       // 对齐上游：短信验证码输入框（左）+ 发送/倒计时按钮（右）同一行
-      Row({ space: $r('app.float.spacing_medium') }) {
+      Row() {
         TextInput({ text: this.digits, placeholder: '短信验证码' })
           .id('phone_digits_input')
           .type(InputType.Number)
+          .backgroundColor(Color.Transparent)
+          .constraintSize({ minHeight: 50 })
           .layoutWeight(1)
           .maxLength(PHONE_CODE_LENGTH)
           .enabled(this.editable())
@@ -180,19 +188,17 @@ export struct PhoneLoginPage {
             LoadingProgress()
               .width(20)
               .height(20)
-              .color(Color.White)
+              .color(this.resolvedThemeColor)
           } else {
             Text(this.resendSeconds > 0 ? `${this.resendSeconds}s` : '发送验证码')
-              .fontSize($r('app.float.body_font_size'))
-              .fontColor(Color.White)
+              .fontSize($r('app.float.secondary_font_size'))
+              .fontColor(this.resolvedThemeColor)
           }
         }
         .id('phone_send')
-        .width(112)
-        .height(40)
-        .padding({ left: 8, right: 8 })
-        .fontColor(onThemeColor(this.resolvedThemeColor))
-        .backgroundColor(this.resolvedThemeColor)
+        .constraintSize({ minWidth: 100, minHeight: 44 })
+        .padding({ left: 10, right: 14 })
+        .backgroundColor(Color.Transparent)
         .enabled(this.canSendDigits())
         .onClick((): void => {
           this.sendDigits();
@@ -200,6 +206,8 @@ export struct PhoneLoginPage {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+      .backgroundColor($r('app.color.surface_background'))
+      .borderRadius($r('app.float.card_radius'))
 
       // 对齐上游：协议勾选行，整行可点按切换
       Row({ space: $r('app.float.spacing_small') }) {
@@ -212,7 +220,7 @@ export struct PhoneLoginPage {
           })
         Text('我已阅读并同意《知乎协议》《个人信息保护指引》')
           .fontSize($r('app.float.secondary_font_size'))
-          .fontColor($r('app.color.primary_text'))
+          .fontColor($r('app.color.secondary_text'))
           .layoutWeight(1)
       }
       .id('phone_agreement_row')
@@ -227,6 +235,7 @@ export struct PhoneLoginPage {
         .fontColor(onThemeColor(this.resolvedThemeColor))
         .id('phone_signin')
         .width('100%')
+        .constraintSize({ minHeight: 48 })
         .enabled(this.canSignIn())
         .onClick((): void => {
           this.signIn();
@@ -272,9 +281,9 @@ export struct PhoneLoginPage {
       }
     }
     .id('phone_region_entry')
-    .constraintSize({ maxWidth: 132, minHeight: 40 })
-    .padding({ left: 10, right: 8 })
-    .backgroundColor($r('app.color.control_background'))
+    .constraintSize({ maxWidth: 132, minHeight: 44 })
+    .padding({ left: 14, right: 10 })
+    .backgroundColor(Color.Transparent)
     .borderRadius($r('app.float.card_radius'))
     .enabled(this.editable())
     .accessibilityText(`选择国家/地区，当前${this.currentRegion().displayName}，` +
