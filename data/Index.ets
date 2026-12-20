@@ -5,6 +5,7 @@ export * from './src/main/ets/data/ContentFilterRuntimeStore';
 export * from './src/main/ets/data/BlocklistBackup';
 export * from './src/main/ets/data/RdbSchema';
 export * from './src/main/ets/domain/DomainModels';
+export * from './src/main/ets/domain/MomentActionText';
 export * from './src/main/ets/domain/OnlineHistoryModels';
 export * from './src/main/ets/domain/ZhihuOnlineHistoryDecoder';
 export * from './src/main/ets/domain/ContentDetailDecoder';

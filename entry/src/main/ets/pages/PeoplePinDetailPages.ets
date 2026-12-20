@@ -4,13 +4,14 @@ import {
   publishTopBarActionState,
   removeTopBarActionState
 } from '../common/style/TopBarActionBus';
-import { floatingTitleBarOffset } from './AppPageChrome';
+import { FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP, floatingTitleBarOffset } from './AppPageChrome';
 import { destinationScrollKey, destinationScrollRegistry } from './DestinationScrollRegistry';
 import { AppDestination, AppDestinationName } from 'core';
 import {
   BlockedFeedHistoryGateway,
   BlockingRuleGateway,
   DEFAULT_THEME_COLOR,
+  FeedCardStyle,
   FollowMutationResult,
   FollowRepository,
   LoginSessionGateway,
@@ -162,6 +163,7 @@ export struct PeopleDetailPage {
   @StorageProp('topBarActionTick') @Watch('onTopBarActionTick') private topBarActionTick: number = 0;
   @StorageProp('peopleContentSectionTick') @Watch('onSectionRequest') private sectionRequestTick: number = 0;
   @StorageProp('systemFontSizeScale') @Watch('onLayoutDriverChanged') private systemFontSizeScale: number = 1;
+  @StorageProp('feedCardStyle') @Watch('onLayoutDriverChanged') private feedCardStyle: string = FeedCardStyle.DIVIDER;
   private readonly flowSource: FlowListSource = new FlowListSource();
   @State private flowSections: WaterFlowSections = new WaterFlowSections();
   private flowSectionSnapshot: SectionOptions[] = [];
@@ -229,7 +231,7 @@ export struct PeopleDetailPage {
       // 加载指示只改变可见性，不增删尾部占位，避免末页/空页完成后列表收缩钳位。
       entries.push(flowListChrome('people_content_footer', 'footer'));
     }
-    const gap = 10;
+    const gap = this.wideSpec().columns > 1 || this.usesCardSurface() ? 10 : 0;
     const nextSections = buildFlowListSections(entries, this.wideSpec().columns, gap, 0);
     let unchanged: number = 0;
     while (unchanged < this.flowSectionSnapshot.length && unchanged < nextSections.length &&
@@ -816,13 +818,29 @@ export struct PeopleDetailPage {
     .width('100%')
   }
 
+  private usesCardSurface(): boolean {
+    return this.feedCardStyle === FeedCardStyle.CARD;
+  }
+
   @Builder
   private contentCard(item: PeopleContentItem) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       Column({ space: $r('app.float.spacing_small') }) {
-        Text(peopleContentKindLabel(item.kind))
-          .fontSize($r('app.float.secondary_font_size'))
-          .fontColor(this.resolvedThemeColor)
+        Row({ space: $r('app.float.spacing_xsmall') }) {
+          if ((item.actionText?.trim() ?? '').length > 0) {
+            Text(item.actionText ?? '')
+              .id(`people_content_action_${item.kind}_${item.id}`)
+              .fontSize($r('app.float.secondary_font_size'))
+              .fontColor($r('app.color.secondary_text'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+          }
+          Text(peopleContentKindLabel(item.kind))
+            .fontSize($r('app.float.secondary_font_size'))
+            .fontColor(this.resolvedThemeColor)
+        }
+        .width('100%')
         Text(item.title)
           .fontSize($r('app.float.heading_font_size'))
           .fontWeight(FontWeight.Medium)
@@ -844,9 +862,19 @@ export struct PeopleDetailPage {
     }
     .id(`people_content_${item.kind}_${item.id}`)
     .width('100%')
-    .padding($r('app.float.card_padding'))
-    .borderRadius($r('app.float.card_radius'))
-    .backgroundColor($r('app.color.surface_background'))
+    .padding({
+      left: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      right: this.usesCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+      top: $r('app.float.card_padding'),
+      bottom: $r('app.float.card_padding')
+    })
+    .borderRadius(this.usesCardSurface() ? $r('app.float.card_radius') : 0)
+    .backgroundColor(this.usesCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+    .border({
+      width: { bottom: !this.usesCardSurface() ? 1 : 0 },
+      color: $r('app.color.divider_color'),
+      radius: this.usesCardSurface() ? $r('app.float.card_radius') : 0
+    })
     .onClick((): void => {
       this.recordReadingSource(item);
       this.navigate(peopleContentDestination(item));

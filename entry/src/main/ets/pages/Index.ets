@@ -217,6 +217,7 @@ struct Index {
       const followingTimeOrder = await preferencesStore.loadFollowingTimeOrder()
         .catch((_error: Error): boolean => false);
       AppStorage.setOrCreate('followingSelectedTabIndex', followingTabIndex);
+      AppStorage.setOrCreate('followingTabProgress', followingTabIndex);
       AppStorage.setOrCreate('followingTimeOrder', followingTimeOrder);
       this.session = session;
       this.openedContentStore = openedContentStore;

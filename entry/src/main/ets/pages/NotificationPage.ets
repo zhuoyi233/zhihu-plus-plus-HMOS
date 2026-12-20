@@ -17,6 +17,7 @@ import { destinationScrollKey, destinationScrollRegistry } from './DestinationSc
 import {
   onThemeColor,
   DEFAULT_THEME_COLOR,
+  FeedCardStyle,
   emojiStore,
   LoginSessionGateway,
   MobileNotificationCategory,
@@ -102,6 +103,7 @@ export struct NotificationPage {
   @StorageProp(NOTIFICATION_HUB_REFRESH_TICK_KEY) @Watch('onRefreshTick') refreshTick: number = 0;
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   @StorageProp('systemFontSizeScale') @Watch('onLayoutDriverChanged') private systemFontSizeScale: number = 1;
+  @StorageProp('feedCardStyle') @Watch('onLayoutDriverChanged') private feedCardStyle: string = FeedCardStyle.DIVIDER;
   @State @Watch('onLayoutDriverChanged') private pageWidthVp: number = 0;
   private readonly flowSource: FlowListSource = new FlowListSource();
   @State private flowSections: WaterFlowSections = new WaterFlowSections();
@@ -144,10 +146,14 @@ export struct NotificationPage {
       entries.push(flowListChrome('notifications_error', 'error'));
     }
     this.flowSource.replace(entries);
-    const gap = this.wideSpec().columns > 1 ? FEED_COLUMN_GAP_VP : 0;
-    // 段间距 0：原列表 space=0，行间距由各行自带 padding 承担。
+    const gap = this.wideSpec().columns > 1 || this.usesCardSurface() ? FEED_COLUMN_GAP_VP : 0;
+    // 分割线单列段间距 0，卡片或多列使用列距。
     this.flowSections.splice(0, this.flowSections.length(),
       buildFlowListSections(entries, this.wideSpec().columns, gap, 0));
+  }
+
+  private usesCardSurface(): boolean {
+    return this.feedCardStyle === FeedCardStyle.CARD;
   }
 
   private indicator?: FeedPullDownIndicatorHost;
@@ -275,15 +281,21 @@ export struct NotificationPage {
                     .width('100%')
                     .padding(12)
                     .textAlign(TextAlign.Center)
-                } else if (this.wideSpec().columns <= 1) {
-                  this.conversationRow(entry.payload as MobileNotificationTimelineItem)
+                } else if (!this.usesCardSurface()) {
+                  Column() {
+                    this.conversationRow(entry.payload as MobileNotificationTimelineItem)
+                  }
+                  .width('100%')
+                  .border({
+                    width: { bottom: 1 },
+                    color: $r('app.color.divider_color')
+                  })
                 } else {
                   Column() {
                     this.conversationRow(entry.payload as MobileNotificationTimelineItem)
                   }
                   .width('100%')
-                  // 多列时行内容卡片化（表面 + 圆角），单列保持现有通栏行样式。
-                  .backgroundColor($r('app.color.card_background'))
+                  .backgroundColor($r('app.color.surface_background'))
                   .borderRadius($r('app.float.card_radius'))
                   .clip(true)
                 }
@@ -296,10 +308,10 @@ export struct NotificationPage {
             destinationScrollRegistry.register(destinationScrollKey(AppDestinationName.NOTIFICATION), this.flowScroller);
           })
           .width('100%')
-          // 行自带 16vp 内缩；宽屏居中限宽时由列表补足差值，窄屏保持现状（差值≤0 不加）。
+          // 卡片模式按页边距内缩使圆角完整可见；分割线模式行自带 16vp 内缩，仅在宽屏居中时补差值。
           .padding({
-            left: Math.max(0, this.wideSpec().paddingVp - 16),
-            right: Math.max(0, this.wideSpec().paddingVp - 16)
+            left: this.usesCardSurface() ? this.wideSpec().paddingVp : Math.max(0, this.wideSpec().paddingVp - 16),
+            right: this.usesCardSurface() ? this.wideSpec().paddingVp : Math.max(0, this.wideSpec().paddingVp - 16)
           })
           // 顶栏让位：内缩滚动内容起点，未滚动时首屏内容仍从标题栏下沿开始
           .contentStartOffset(FLOATING_TITLE_BAR_OFFSET)

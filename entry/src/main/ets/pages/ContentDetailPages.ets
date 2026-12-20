@@ -40,6 +40,7 @@ import {
   AppPageStatusKind,
   AppPageStatusPanel,
   FeedPullDownIndicatorHost,
+  FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
   FLOATING_TITLE_BAR_OFFSET,
   ROOT_TITLE_BAR_CONTENT_HEIGHT,
   PULL_REFRESH_PULL_DOWN_RATIO,
@@ -73,6 +74,7 @@ import {
   ContentRepository,
   ContentVoteState,
   feedItemIdentity,
+  FeedCardStyle,
   FabPosition,
   FollowMutationResult,
   FollowRepository,
@@ -390,7 +392,9 @@ struct ContentDetailPage {
   /** AppShell Back 拦截发出的"先退沉浸式"信号（跨页面信号必须走 AppStorage 广播）。 */
   @StorageProp('detailImmersiveExitTick') @Watch('onImmersiveExitSignal') private immersiveExitTick: number = 0;
   /** 状态栏高度（vp，EntryAbility 广播）：沉浸式隐藏顶栏后正文的顶部留空。 */
-  @StorageProp('statusBarHeight') @Watch('syncAnswerTitle') private statusBarHeightVp: number = 0;
+  @StorageProp('statusBarHeightVp') @Watch('syncAnswerTitle') private statusBarHeightVp: number = 0;
+  /** 列表样式偏好：驱动问题页回答列表卡片/分割线表面与行距即时切换。 */
+  @StorageProp('feedCardStyle') private feedCardStyle: string = FeedCardStyle.DIVIDER;
   /** 底部导航条（安全区）高度（vp）：整页级"下一答"预览卡的底部留白基准（对齐上游 systemBars 底边距）。 */
   @StorageProp('bottomRectHeight') private bottomRectHeightVp: number = 0;
   /** 设备支持沉浸材质：玻璃胶囊走 HDS 画布，否则回落组件模糊。 */
@@ -2105,6 +2109,7 @@ struct ContentDetailPage {
         documentBodyFooter: (): void => { this.questionBodyFooter(content) },
         documentFlowSource: this.answerDataSource,
         documentFlowColumns: this.answerColumns,
+        documentFlowCardSurface: this.usesAnswerCardSurface(),
         documentFlowKey: (item: Object): string =>
           feedItemIdentity((item as ChannelContentItem).feedItem),
         documentFlowItem: (item: Object): void => {
@@ -2795,13 +2800,29 @@ struct ContentDetailPage {
     return items;
   }
 
+  private usesAnswerCardSurface(): boolean {
+    return this.feedCardStyle === FeedCardStyle.CARD;
+  }
+
   @Builder
   private answerFeedCard(item: ChannelContentItem) {
     Button({ type: ButtonType.Normal, stateEffect: true }) {
       FeedContentSummary({ target: item.feedItem.target, showTitle: false })
     }.id('question_answers_card_' + item.feedItem.target.id)
-      .width('100%').padding($r('app.float.card_padding'))
-      .borderRadius($r('app.float.card_radius')).backgroundColor($r('app.color.surface_background'))
+      .width('100%')
+      .padding({
+        left: this.usesAnswerCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+        right: this.usesAnswerCardSurface() ? $r('app.float.card_padding') : FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP,
+        top: $r('app.float.card_padding'),
+        bottom: $r('app.float.card_padding')
+      })
+      .borderRadius(this.usesAnswerCardSurface() ? $r('app.float.card_radius') : 0)
+      .backgroundColor(this.usesAnswerCardSurface() ? $r('app.color.surface_background') : Color.Transparent)
+      .border({
+        width: { bottom: !this.usesAnswerCardSurface() ? 1 : 0 },
+        color: $r('app.color.divider_color'),
+        radius: this.usesAnswerCardSurface() ? $r('app.float.card_radius') : 0
+      })
       .accessibilityText('打开回答').onClick((): void => {
         // 连续朗读来源：问题页点开的回答按本页回答顺序续读。
         recordReadingSourceOpen(`question:${this.activeContentId}`,

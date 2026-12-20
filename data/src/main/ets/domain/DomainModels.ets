@@ -273,6 +273,8 @@ export interface PeopleContentItem {
   voteupCount: number;
   commentCount: number;
   createdAt: number;
+  /** 动态条目（activities）的动作标识，如「赞同了回答」「发表了文章」。 */
+  actionText?: string;
 }
 
 export interface PeopleContentPage {

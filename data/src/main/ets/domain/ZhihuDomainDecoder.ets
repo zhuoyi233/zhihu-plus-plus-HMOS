@@ -13,6 +13,13 @@ import {
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { htmlExcerptToText } from './HtmlExcerpt';
 import {
+  extractMomentActorName,
+  extractSourceActionText,
+  extractSourceActionType,
+  formatMomentActionText,
+  isOriginalContentVerb
+} from './MomentActionText';
+import {
   JsonArrayValue,
   jsonBoolean,
   jsonIntegerLiteral,
@@ -359,7 +366,13 @@ function pageCursorFromObject(object: JsonObjectValue | undefined): PageCursor {
   };
 }
 
-export function decodeFeedPage(json: string): FeedPage {
+/** 信息流解码选项。 */
+export interface FeedDecodeOptions {
+  /** 为 true 时，原创内容（发起者即作者）的动作文案不拼接发起者姓名。 */
+  omitActorForOriginalContent?: boolean;
+}
+
+export function decodeFeedPage(json: string, options?: FeedDecodeOptions): FeedPage {
   const object = root(json);
   const errorValue = object.get('error');
   if (errorValue !== undefined && !(errorValue instanceof JsonNullValue)) {
@@ -398,12 +411,20 @@ export function decodeFeedPage(json: string): FeedPage {
       return;
     }
     try {
+      const verb = textOrEmpty(item.get('verb'), 'feed.verb');
+      const explicitAction = optionalTextStrict(item.get('action_text'), 'feed.action_text') ??
+        optionalTextStrict(item.get('moment_desc'), 'feed.moment_desc') ??
+        optionalTextStrict(item.get('detail_text'), 'feed.detail_text') ??
+        extractSourceActionText(item);
+      // 原创内容的发起者就是作者：调用方要求省略时，动作文案不再重复拼接姓名。
+      // 关注推荐（moments_v3）条目没有顶层 verb，动作类型在 source.action_type。
+      const actionVerb = verb.trim() || extractSourceActionType(item);
+      const includeActor = options?.omitActorForOriginalContent !== true || !isOriginalContentVerb(actionVerb);
+      const actionText = formatMomentActionText(explicitAction, actionVerb, extractMomentActorName(item), includeActor);
       items.push({
         id: requiredId(item.get('id'), 'feed.id'),
-        verb: textOrEmpty(item.get('verb'), 'feed.verb'),
-        actionText: optionalTextStrict(item.get('action_text'), 'feed.action_text') ??
-          optionalTextStrict(item.get('moment_desc'), 'feed.moment_desc') ??
-          optionalTextStrict(item.get('detail_text'), 'feed.detail_text'),
+        verb: verb,
+        actionText: actionText,
         createdAt: numberOrDefault(item.get('created_time'), 0, 'feed.created_time'),
         updatedAt: numberOrDefault(item.get('updated_time'), 0, 'feed.updated_time'),
         target: feedTargetFromObject(target)

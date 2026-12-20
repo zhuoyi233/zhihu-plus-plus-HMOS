@@ -30,6 +30,7 @@ export struct FollowingFeedPage {
   navigate: (destination: AppDestination) => void = (_destination: AppDestination): void => {
   };
   @State private activeTabIndex: number = 0;
+  private lastPublishedTabProgress: number = 0;
   private readonly swiperController: SwiperController = new SwiperController();
   @StorageProp('followingSelectedTabIndex') @Watch('rememberSelectedTab') followingSelectedTabIndex: number = 0;
   @StorageProp('followingTabSelectionTick') @Watch('onFollowingTabSelectionTick') followingTabSelectionTick: number = 0;
@@ -40,9 +41,11 @@ export struct FollowingFeedPage {
     const selected = AppStorage.get<number>('followingSelectedTabIndex') ?? this.selectedTabIndex;
     const initial = selected === 1 ? 1 : 0;
     this.activeTabIndex = initial;
+    this.lastPublishedTabProgress = initial;
     if (AppStorage.get<number>('followingSelectedTabIndex') !== initial) {
       AppStorage.setOrCreate('followingSelectedTabIndex', initial);
     }
+    AppStorage.setOrCreate('followingTabProgress', initial);
   }
 
   private rememberSelectedTab(): void {
@@ -78,33 +81,38 @@ export struct FollowingFeedPage {
 
   @Builder
   private timelineTopContent() {
-    Column({ space: 8 }) {
-      Row({ space: 8 }) {
-        Text('动态排序')
-          .fontSize($r('app.float.secondary_font_size'))
-          .fontColor($r('app.color.secondary_text'))
-          .layoutWeight(1)
-        Button('默认', { type: ButtonType.Capsule })
-          .id('following_sort_default')
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .fontSize($r('app.float.secondary_font_size'))
-          .backgroundColor(!this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
-          .fontColor(!this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
-          .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', false); })
-        Button('按时间', { type: ButtonType.Capsule })
-          .id('following_sort_time')
-          .height(32)
-          .padding({ left: 12, right: 12 })
-          .fontSize($r('app.float.secondary_font_size'))
-          .backgroundColor(this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
-          .fontColor(this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
-          .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', true); })
+    Column() {
+      Column({ space: 8 }) {
+        Row({ space: 8 }) {
+          Text('动态排序')
+            .fontSize($r('app.float.secondary_font_size'))
+            .fontColor($r('app.color.secondary_text'))
+            .layoutWeight(1)
+          Button('默认', { type: ButtonType.Capsule })
+            .id('following_sort_default')
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .fontSize($r('app.float.secondary_font_size'))
+            .backgroundColor(!this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
+            .fontColor(!this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
+            .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', false); })
+          Button('按时间', { type: ButtonType.Capsule })
+            .id('following_sort_time')
+            .height(32)
+            .padding({ left: 12, right: 12 })
+            .fontSize($r('app.float.secondary_font_size'))
+            .backgroundColor(this.followingTimeOrder ? this.resolvedThemeColor : $r('app.color.surface_background'))
+            .fontColor(this.followingTimeOrder ? onThemeColor(this.resolvedThemeColor) : $r('app.color.secondary_text'))
+            .onClick((): void => { AppStorage.setOrCreate('followingTimeOrder', true); })
+        }
+        .width('100%')
       }
       .width('100%')
+      .padding($r('app.float.card_padding'))
     }
     .width('100%')
-    .padding($r('app.float.card_padding'))
+    // 排序栏位于 WaterFlow 首组，不承担分组自带的内容区页边距，这里补回，保持与卡片内容左对齐。
+    .padding({ left: $r('app.float.page_padding'), right: $r('app.float.page_padding') })
   }
 
   build() {
@@ -145,12 +153,30 @@ export struct FollowingFeedPage {
     .indicator(false)
     .cachedCount(1)
     .nestedScroll(SwiperNestedScrollMode.SELF_FIRST)
-    .onChange((index: number): void => {
-      if (index === this.activeTabIndex) {
+    .onContentDidScroll((selectedIndex: number, index: number, position: number, _mainAxisLength: number): void => {
+      if (index !== selectedIndex) {
         return;
       }
-      this.activeTabIndex = index;
-      AppStorage.setOrCreate('followingSelectedTabIndex', index);
+      const progress = Math.max(0, Math.min(1, index - position));
+      if (Math.abs(progress - this.lastPublishedTabProgress) > 0.002) {
+        this.lastPublishedTabProgress = progress;
+        AppStorage.setOrCreate('followingTabProgress', progress);
+      }
+    })
+    .onAnimationEnd((index: number): void => {
+      const clamped = index === 1 ? 1 : 0;
+      this.lastPublishedTabProgress = clamped;
+      AppStorage.setOrCreate('followingTabProgress', clamped);
+    })
+    .onChange((index: number): void => {
+      const clamped = index === 1 ? 1 : 0;
+      this.lastPublishedTabProgress = clamped;
+      AppStorage.setOrCreate('followingTabProgress', clamped);
+      if (clamped === this.activeTabIndex) {
+        return;
+      }
+      this.activeTabIndex = clamped;
+      AppStorage.setOrCreate('followingSelectedTabIndex', clamped);
     })
     .width('100%')
     .layoutWeight(1)

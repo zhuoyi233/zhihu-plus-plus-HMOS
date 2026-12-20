@@ -22,6 +22,7 @@ import {
 } from './DomainModels';
 import { DomainDecodeError, DomainDecodeFailureKind } from './ZhihuDomainDecoder';
 import { htmlExcerptToText } from './HtmlExcerpt';
+import { extractSourceActionText, extractSourceActionType, formatMomentActionText } from './MomentActionText';
 
 function invalid(message: string): DomainDecodeError {
   return new DomainDecodeError(DomainDecodeFailureKind.MISSING_FIELD, message);
@@ -162,16 +163,27 @@ function item(section: PeopleContentSection, value: JsonValue): PeopleContentIte
     return undefined;
   }
   const targetType = jsonString(target.get('type'));
+  let decoded: PeopleContentItem;
   if (targetType === PeopleContentKind.ANSWER) {
-    return answer(target);
+    decoded = answer(target);
+  } else if (targetType === PeopleContentKind.ARTICLE) {
+    decoded = article(target);
+  } else if (targetType === PeopleContentKind.PIN) {
+    decoded = pin(target);
+  } else {
+    return undefined;
   }
-  if (targetType === PeopleContentKind.ARTICLE) {
-    return article(target);
+  // 动作字段只用于展示，类型异常时继续尝试其他来源，保留已解码的内容。
+  const explicitAction = jsonString(object.get('action_text'))?.trim() ||
+    jsonString(object.get('moment_desc'))?.trim() ||
+    jsonString(object.get('detail_text'))?.trim() ||
+    extractSourceActionText(object);
+  const actionVerb = jsonString(object.get('verb'))?.trim() || extractSourceActionType(object);
+  const actionText = formatMomentActionText(explicitAction, actionVerb, undefined, false);
+  if (actionText !== undefined) {
+    decoded.actionText = actionText;
   }
-  if (targetType === 'pin') {
-    return pin(target);
-  }
-  return undefined;
+  return decoded;
 }
 
 export function decodePeopleContentPage(json: string, section: PeopleContentSection): PeopleContentPage {

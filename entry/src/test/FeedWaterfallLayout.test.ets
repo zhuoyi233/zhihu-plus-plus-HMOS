@@ -133,11 +133,15 @@ export default function feedWaterfallLayoutTest(): void {
       const footerGone = buildFeedFlowLayout(['a', 'b', 'c'], [], 2, 1, false, 14);
       const bannerAdded = buildFeedFlowLayout(['a', 'b', 'c'], [], 2, 2, true, 14);
       const gapChanged = buildFeedFlowLayout(['a', 'b', 'c'], [], 2, 1, true, 0);
+      const marginChanged = buildFeedFlowLayout(['a', 'b', 'c'], [], 2, 1, true, 14, 12);
       expect(feedSectionSignature(sameGrouping)).assertEqual(feedSectionSignature(first));
       expect(feedSectionSignature(columnsChanged) !== feedSectionSignature(first)).assertTrue();
       expect(feedSectionSignature(footerGone) !== feedSectionSignature(first)).assertTrue();
       expect(feedSectionSignature(bannerAdded) !== feedSectionSignature(first)).assertTrue();
       expect(feedSectionSignature(gapChanged) !== feedSectionSignature(first)).assertTrue();
+      expect(feedSectionSignature(marginChanged) !== feedSectionSignature(first)).assertTrue();
+      expect(JSON.stringify(marginChanged.sections[0].margin)).assertEqual('{"top":0}');
+      expect(JSON.stringify(marginChanged.sections[1].margin)).assertEqual('{"top":14,"left":12,"right":12}');
     });
     it('mapsAnchorContentToFlowIndexAcrossColumnChanges', 0, () => {
       const wide: FeedFlowLayout = buildFeedFlowLayout(['a', 'b', 'c'], [], 2, 1, false, 14);

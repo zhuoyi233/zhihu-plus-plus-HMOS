@@ -346,6 +346,48 @@ export default function peoplePinDetailRepositoryTest(): void {
       expect(page.items[1].voteupCount).assertEqual(14);
       expect(page.cursor.isEnd).assertTrue();
     });
+
+    it('decodesPeopleActivityActionTextFromExplicitFieldAndVerb', 0, () => {
+      const json = '{"data":[' +
+        '{"id":"1","type":"feed","action_text":"赞同了回答","target":{"id":"101","type":"answer",' +
+        '"question":{"id":"10","title":"问题A"},"excerpt":"摘要A","voteup_count":1,"comment_count":0}},' +
+        '{"id":"2","type":"feed","verb":"MEMBER_CREATE_ARTICLE","target":{"id":"102","type":"article",' +
+        '"title":"文章B","excerpt":"摘要B","voteup_count":2,"comment_count":1}},' +
+        '{"id":"3","type":"feed","verb":"MEMBER_CREATE_PIN","target":{"id":"103","type":"pin",' +
+        '"excerpt_title":"想法C","like_count":3,"comment_count":0}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(3);
+      expect(page.items[0].actionText).assertEqual('赞同了回答');
+      expect(page.items[1].actionText).assertEqual('发表了文章');
+      expect(page.items[2].actionText).assertEqual('发布了想法');
+    });
+
+    it('skipsUnsupportedActivitiesBeforeReadingMalformedActions', 0, () => {
+      const json = '{"data":[' +
+        '{"type":"feed","verb":42,"target":{"type":"topic"}},' +
+        '{"type":"feed","target":{"type":"answer","id":"101","question":{"title":"保留的回答"}}}' +
+        '],"paging":{"is_end":false,"next":"next-page"}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(1);
+      expect(page.items[0].id).assertEqual('101');
+      expect(page.cursor.next).assertEqual('next-page');
+    });
+
+    it('keepsPeopleActivitiesWhenOptionalActionFieldsAreMalformed', 0, () => {
+      const json = '{"data":[' +
+        '{"type":"feed","action_text":7,"moment_desc":{},"detail_text":"  收藏了文章  ",' +
+        '"verb":"ARTICLE_CREATE","target":{"type":"article","id":"102","title":"文章"}},' +
+        '{"type":"feed","detail_text":[],"verb":false,"source":{"action_type":"PIN_CREATE"},' +
+        '"target":{"type":"pin","id":"103"}},' +
+        '{"type":"feed","verb":42,"target":{"type":"answer","id":"104","question":{"title":"问题"}}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(3);
+      expect(page.items[0].actionText).assertEqual('收藏了文章');
+      expect(page.items[1].actionText).assertEqual('发布了想法');
+      expect(page.items[2].actionText).assertUndefined();
+    });
   });
 }
 

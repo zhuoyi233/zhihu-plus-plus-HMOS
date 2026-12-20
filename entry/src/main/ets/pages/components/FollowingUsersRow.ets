@@ -70,7 +70,7 @@ export struct FollowingUsersRow {
             })
           }, (user: RecentFollowingUser): string => user.actor.id)
         }
-        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .padding({ left: 16, right: 16, top: 8, bottom: 8 })
       }
       .id('following_users_row')
       .width('100%')
