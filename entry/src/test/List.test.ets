@@ -9,6 +9,8 @@ import feedWaterfallLayoutTest from './FeedWaterfallLayout.test';
 import flowListSourceTest from './FlowListSource.test';
 import feedFlowDataSourceTest from './FeedFlowDataSource.test';
 import continuousAnswerLifecycleTest from './ContinuousAnswerLifecycle.test';
+import speechTextTest from './SpeechText.test';
+import readingQueueTest from './ReadingQueue.test';
 import continuousReferenceNavigatorTest from './ContinuousReferenceNavigator.test';
 import homeFeedMenuStateTest from './HomeFeedMenuState.test';
 import adaptiveOverlayLayoutTest from './AdaptiveOverlayLayout.test';
@@ -270,4 +272,6 @@ export default function testsuite(): void {
   articleExportMarkdownTest();
   articleExportImagesTest();
   collectionExportRunnerTest();
+  speechTextTest();
+  readingQueueTest();
 }

@@ -54,6 +54,7 @@ import {
   resolveWideColumnSpec,
   WideColumnSpec
 } from './FeedWaterfallLayout';
+import { loadNextPageForReading, readingQueueItem, ReadingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 /** 本页在顶栏动作通道里的注册 id（与 AppShell 常量一致）。 */
 const PEOPLE_DETAIL_TOP_BAR_ID: string = 'people_detail';
@@ -846,7 +847,38 @@ export struct PeopleDetailPage {
     .padding($r('app.float.card_padding'))
     .borderRadius($r('app.float.card_radius'))
     .backgroundColor($r('app.color.surface_background'))
-    .onClick((): void => this.navigate(peopleContentDestination(item)))
+    .onClick((): void => {
+      this.recordReadingSource(item);
+      this.navigate(peopleContentDestination(item));
+    })
+  }
+
+  /**
+   * 连续朗读来源：从用户主页的回答/文章/动态列表点开时，按该列表顺序续读，读到底再加载下一页
+   * （续载用点开时的列表控制器；切换选项卡后旧控制器失活，视为到底）。
+   */
+  private recordReadingSource(item: PeopleContentItem): void {
+    const controller = this.contentController;
+    const author = this.profile?.name ?? '';
+    const toItems = (entries: Array<PeopleContentItem>): Array<ReadingQueueItem> => {
+      const result: Array<ReadingQueueItem> = [];
+      entries.forEach((entry: PeopleContentItem): void => {
+        const readingItem = readingQueueItem(entry.kind, entry.id, entry.title, author);
+        if (readingItem !== undefined) {
+          result.push(readingItem);
+        }
+      });
+      return result;
+    };
+    recordReadingSourceOpen(`people:${this.identifier}:${this.selectedSection}`, toItems(this.contentItems),
+      readingQueueItem(item.kind, item.id, item.title, author),
+      async (): Promise<Array<ReadingQueueItem>> => {
+        if (controller !== undefined) {
+          await loadNextPageForReading((): boolean => controller.snapshot().loadingMore,
+            (): Promise<void> => controller.loadMore());
+        }
+        return toItems(controller?.snapshot().items ?? this.contentItems);
+      });
   }
 
   private selectSection(section: PeopleContentSection): void {

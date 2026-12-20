@@ -126,6 +126,7 @@ import { PrivateMessagePage } from './PrivateMessagePage';
 import { NotificationSettingsPage } from './NotificationSettingsPage';
 import { ReadHistoryContentKind, ReadHistoryOpenTarget } from './ReadHistoryState';
 import { ProductionImageAttachmentUploaderFactory } from '../platform/SystemImageUploadPlatform';
+import { configureReadingRuntime } from './ReadingPlayerRuntime';
 
 @Entry
 @Component
@@ -267,6 +268,16 @@ struct Index {
       this.peopleRepository = new DefaultPeopleRepository(new ZhihuHttpClient(session));
       this.peopleContentRepository = new DefaultPeopleContentRepository(new ZhihuHttpClient(session));
       this.pinRepository = new DefaultPinRepository(new ZhihuHttpClient(session));
+      // 连续朗读：每条内容用独立仓库实例解析，不与详情页在途请求互相取消。
+      configureReadingRuntime({
+        contentRepositoryFactory: (): ContentRepository => new DefaultContentRepository(new ZhihuHttpClient(session)),
+        pinRepositoryFactory: (): PinRepository => new DefaultPinRepository(new ZhihuHttpClient(session)),
+        questionAnswerFeedFactory: (): QuestionAnswerFeedRepository =>
+          new DefaultQuestionAnswerFeedRepository(new ZhihuHttpClient(session), blockingMatcher),
+        commentRepositoryFactory: (): CommentRepository => new DefaultCommentRepository(new ZhihuHttpClient(session)),
+        openedContentStore: openedContentStore,
+        preferencesStore: preferencesStore
+      });
       this.pinLikeRepository = new DefaultPinLikeRepository(new ZhihuHttpClient(session));
       this.onlineHistoryRepository = new DefaultOnlineHistoryRepository(new ZhihuHttpClient(session),
         (): Promise<void> => remoteHistory.clear());

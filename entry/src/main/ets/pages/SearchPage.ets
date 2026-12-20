@@ -30,6 +30,7 @@ import {
   SEARCH_SUBMIT_TICK_KEY,
   SEARCH_TIME_RANGE_KEY
 } from './SearchTitleBar';
+import { readingQueueItem, ReadingQueueItem, recordReadingSourceOpen } from './ReadingQueue';
 
 interface EmphasisPart {
   text: string;
@@ -588,7 +589,12 @@ export struct SearchPage {
     .borderRadius($r('app.float.card_radius'))
     .backgroundColor($r('app.color.surface_background'))
     .accessibilityText(`打开${searchKindLabel(item.kind)}：${stripEmphasis(item.title)}`)
-    .onClick(() => this.navigate(searchResultDestination(item)))
+    .onClick(() => {
+      recordReadingSourceOpen(`search:${this.query}`, this.entities.map((entity: SearchEntity) =>
+        entity.kind === SearchEntityKind.CONTENT && entity.content !== undefined ?
+          searchReadingItem(entity.content) : undefined), searchReadingItem(item));
+      this.navigate(searchResultDestination(item));
+    })
   }
 
   @Builder
@@ -703,6 +709,10 @@ function formatSearchCount(value: number): string {
     return `${(value / 10000).toFixed(1)} 万`;
   }
   return `${value}`;
+}
+
+function searchReadingItem(item: SearchResultItem): ReadingQueueItem | undefined {
+  return readingQueueItem(item.kind, item.contentId, item.title, item.authorName);
 }
 
 export function searchResultDestination(item: SearchResultItem): AppDestination {
