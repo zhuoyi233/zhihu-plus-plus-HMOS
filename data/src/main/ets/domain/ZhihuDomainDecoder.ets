@@ -418,9 +418,9 @@ export function decodeFeedPage(json: string, options?: FeedDecodeOptions): FeedP
         extractSourceActionText(item);
       // 原创内容的发起者就是作者：调用方要求省略时，动作文案不再重复拼接姓名。
       // 关注推荐（moments_v3）条目没有顶层 verb，动作类型在 source.action_type。
-      const actionVerb = verb.length > 0 ? verb : (extractSourceActionType(item) ?? '');
+      const actionVerb = verb.trim() || extractSourceActionType(item);
       const includeActor = options?.omitActorForOriginalContent !== true || !isOriginalContentVerb(actionVerb);
-      const actionText = formatMomentActionText(explicitAction, verb, extractMomentActorName(item), includeActor);
+      const actionText = formatMomentActionText(explicitAction, actionVerb, extractMomentActorName(item), includeActor);
       items.push({
         id: requiredId(item.get('id'), 'feed.id'),
         verb: verb,

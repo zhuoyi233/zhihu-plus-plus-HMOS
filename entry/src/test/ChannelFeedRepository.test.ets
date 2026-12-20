@@ -551,6 +551,22 @@ export default function channelFeedRepositoryTest(): void {
       }
     });
 
+    it('usesSourceActionTypeWhenMomentTextAndVerbAreMissing', 0, () => {
+      const json = '{"data":[' +
+        '{"id":"m1","source":{"action_type":"MEMBER_VOTEUP_ANSWER","actor":{"name":"张三"}},' +
+        '"target":{"type":"answer","id":"101","question":{"title":"问题"}}},' +
+        '{"id":"m2","verb":"  ","source":{"action_type":"MEMBER_CREATE_ARTICLE","actor":{"name":"李四"}},' +
+        '"target":{"type":"article","id":"102","title":"文章"}},' +
+        '{"id":"m3","verb":"ANSWER_CREATE","source":{"action_type":"MEMBER_VOTEUP_ANSWER"},' +
+        '"target":{"type":"answer","id":"103","question":{"title":"另一问题"}}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodeChannelContentPage(json, { omitActorForOriginalContent: true });
+      expect(page.items.length).assertEqual(3);
+      expect(actionTextOf(page, 0)).assertEqual('张三 赞同了回答');
+      expect(actionTextOf(page, 1)).assertEqual('发表了文章');
+      expect(actionTextOf(page, 2)).assertEqual('回答了问题');
+    });
+
     it('omitsActorForOriginalContentOnlyInFollowingRecommend', 0, async () => {
       // 关注推荐（moments_v3）条目没有顶层 verb：动作类型在 source.action_type，发起者在 source.actor。
       const json = '{"data":[' +

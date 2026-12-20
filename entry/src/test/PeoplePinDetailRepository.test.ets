@@ -362,6 +362,32 @@ export default function peoplePinDetailRepositoryTest(): void {
       expect(page.items[1].actionText).assertEqual('发表了文章');
       expect(page.items[2].actionText).assertEqual('发布了想法');
     });
+
+    it('skipsUnsupportedActivitiesBeforeReadingMalformedActions', 0, () => {
+      const json = '{"data":[' +
+        '{"type":"feed","verb":42,"target":{"type":"topic"}},' +
+        '{"type":"feed","target":{"type":"answer","id":"101","question":{"title":"保留的回答"}}}' +
+        '],"paging":{"is_end":false,"next":"next-page"}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(1);
+      expect(page.items[0].id).assertEqual('101');
+      expect(page.cursor.next).assertEqual('next-page');
+    });
+
+    it('keepsPeopleActivitiesWhenOptionalActionFieldsAreMalformed', 0, () => {
+      const json = '{"data":[' +
+        '{"type":"feed","action_text":7,"moment_desc":{},"detail_text":"  收藏了文章  ",' +
+        '"verb":"ARTICLE_CREATE","target":{"type":"article","id":"102","title":"文章"}},' +
+        '{"type":"feed","detail_text":[],"verb":false,"source":{"action_type":"PIN_CREATE"},' +
+        '"target":{"type":"pin","id":"103"}},' +
+        '{"type":"feed","verb":42,"target":{"type":"answer","id":"104","question":{"title":"问题"}}}' +
+        '],"paging":{"is_end":true}}';
+      const page = decodePeopleContentPage(json, PeopleContentSection.ACTIVITIES);
+      expect(page.items.length).assertEqual(3);
+      expect(page.items[0].actionText).assertEqual('收藏了文章');
+      expect(page.items[1].actionText).assertEqual('发布了想法');
+      expect(page.items[2].actionText).assertUndefined();
+    });
   });
 }
 

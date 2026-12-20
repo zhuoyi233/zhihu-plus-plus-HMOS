@@ -22,7 +22,7 @@ import {
 } from './DomainModels';
 import { DomainDecodeError, DomainDecodeFailureKind } from './ZhihuDomainDecoder';
 import { htmlExcerptToText } from './HtmlExcerpt';
-import { extractSourceActionText, formatMomentActionText } from './MomentActionText';
+import { extractSourceActionText, extractSourceActionType, formatMomentActionText } from './MomentActionText';
 
 function invalid(message: string): DomainDecodeError {
   return new DomainDecodeError(DomainDecodeFailureKind.MISSING_FIELD, message);
@@ -163,21 +163,24 @@ function item(section: PeopleContentSection, value: JsonValue): PeopleContentIte
     return undefined;
   }
   const targetType = jsonString(target.get('type'));
-  const explicitAction = text(object.get('action_text'), 'activity.action_text').trim() ||
-    text(object.get('moment_desc'), 'activity.moment_desc').trim() ||
-    text(object.get('detail_text'), 'activity.detail_text').trim() ||
-    extractSourceActionText(object);
-  const verb = text(object.get('verb'), 'activity.verb');
-  const actionText = formatMomentActionText(explicitAction, verb, undefined, false);
-  let decoded: PeopleContentItem | undefined = undefined;
+  let decoded: PeopleContentItem;
   if (targetType === PeopleContentKind.ANSWER) {
     decoded = answer(target);
   } else if (targetType === PeopleContentKind.ARTICLE) {
     decoded = article(target);
-  } else if (targetType === 'pin') {
+  } else if (targetType === PeopleContentKind.PIN) {
     decoded = pin(target);
+  } else {
+    return undefined;
   }
-  if (decoded !== undefined && actionText !== undefined) {
+  // 动作字段只用于展示，类型异常时继续尝试其他来源，保留已解码的内容。
+  const explicitAction = jsonString(object.get('action_text'))?.trim() ||
+    jsonString(object.get('moment_desc'))?.trim() ||
+    jsonString(object.get('detail_text'))?.trim() ||
+    extractSourceActionText(object);
+  const actionVerb = jsonString(object.get('verb'))?.trim() || extractSourceActionType(object);
+  const actionText = formatMomentActionText(explicitAction, actionVerb, undefined, false);
+  if (actionText !== undefined) {
     decoded.actionText = actionText;
   }
   return decoded;
