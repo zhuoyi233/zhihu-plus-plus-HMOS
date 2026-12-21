@@ -5,7 +5,7 @@ import {
 } from 'data';
 import { QuestionAnswersController, QuestionAnswersPhase, QuestionAnswersViewState } from '../main/ets/pages/QuestionAnswersState';
 import { QuestionAnswerNavigator } from '../main/ets/pages/QuestionAnswerNavigator';
-import { accumulateAnswerSwitchDrag } from '../main/ets/pages/AnswerSwitchGesture';
+import { accumulateAnswerBoundaryDrag, accumulateAnswerSwitchDrag } from '../main/ets/pages/AnswerSwitchGesture';
 
 class FakeQuestionAnswerRepository implements QuestionAnswerFeedRepository {
   readonly pages: QuestionAnswerFeedPage[];
@@ -247,6 +247,19 @@ export default function questionAnswerFeedTest(): void {
       // 首答没有上一答，向右拖动不得产生切换偏移。
       expect(accumulateAnswerSwitchDrag('horizontal', 0, 0, 60,
         true, false, false, true)).assertEqual(0);
+    });
+
+    it('accumulatesBoundaryDragOnlyTowardBlockedDirection', 0, () => {
+      // 最后一答向下滑：负数方向累计，反向拖动只回收已有位移。
+      expect(accumulateAnswerBoundaryDrag(-1, 0, -30)).assertEqual(-30);
+      expect(accumulateAnswerBoundaryDrag(-1, -30, -20)).assertEqual(-50);
+      expect(accumulateAnswerBoundaryDrag(-1, -50, 20)).assertEqual(-30);
+      expect(accumulateAnswerBoundaryDrag(-1, -10, 30)).assertEqual(0);
+      // 第一答向上滑：正数方向对称，且不会越过零点变成另一方向。
+      expect(accumulateAnswerBoundaryDrag(1, 0, 30)).assertEqual(30);
+      expect(accumulateAnswerBoundaryDrag(1, 30, 20)).assertEqual(50);
+      expect(accumulateAnswerBoundaryDrag(1, 10, -30)).assertEqual(0);
+      expect(accumulateAnswerBoundaryDrag(0, 0, -30)).assertEqual(0);
     });
 
     it('navigatorSeedlessFallsBackToFirstWhenCurrentAbsent', 0, async () => {

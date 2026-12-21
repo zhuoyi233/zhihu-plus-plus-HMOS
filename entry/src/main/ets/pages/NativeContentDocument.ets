@@ -518,7 +518,7 @@ export struct NativeContentDocument {
   /** 卡片元数据回填版本（url → 递增次数）：计入 LazyForEach 行键，强制对应卡片行重建。 */
   @State private linkCardMetaVersions: Map<string, number> = new Map();
   private linkCardMetaLoader?: LinkCardMetaLoader = undefined;
-  /** 正文是否贴在列表底边：onReachEnd 置位；出现任何实际滚动（回滚/内容增高后续滚）即复位。 */
+  /** 正文是否贴在列表底边：onReachEnd / 交互前同步置位；出现任何实际滚动（回滚/内容增高后续滚）即复位。 */
   private atBottomEdge: boolean = false;
   /** 正文是否贴在列表顶边：初始即顶；滚动进正文（yOffset 越过容差）即复位，滚回顶部再置位。 */
   private atTopEdge: boolean = true;
@@ -845,6 +845,7 @@ export struct NativeContentDocument {
     if (ready !== this.viewportPreparedReported) {
       this.viewportPreparedReported = ready;
       this.onViewportPrepared?.(ready);
+      if (ready) { this.syncBottomEdgeFromScroller(); }
     }
     if (ready) { this.requestDocumentFocus(); }
   }
@@ -970,6 +971,7 @@ export struct NativeContentDocument {
     } else if (active && !wasActive) {
       // 候选已按自己的锚点完成恢复；提交只接管输入和写入，不再重新跳转。
       this.schedulePositionRestore();
+      this.syncBottomEdgeFromScroller();
       this.onScrollOffset?.(this.scrollYVp);
       this.onTopEdgeChange?.(this.atTopEdge);
       this.onBottomEdgeChange?.(this.atBottomEdge);
@@ -1356,7 +1358,12 @@ export struct NativeContentDocument {
     .width('100%')
     .height('100%')
     .onTouch((event: TouchEvent): void => {
-      if (event.type === TouchType.Down) { this.cancelPositionRestore(); }
+      if (event.type === TouchType.Down) {
+        this.cancelPositionRestore();
+        // 内容不足一屏时不会触发 onReachEnd；交互起点按实际滚动位置刷新贴底状态，
+        // 让回答页在首个拖动事件前拿到正确边界。
+        this.syncBottomEdgeFromScroller();
+      }
     })
     .onAreaChange((_oldArea: Area, area: Area): void => {
       const width = Number(area.width);
@@ -1564,6 +1571,20 @@ export struct NativeContentDocument {
     const next = Math.round(value);
     if (Math.abs(next - this.contentHeightVp) >= 1) {
       this.contentHeightVp = next;
+    }
+  }
+
+  /**
+   * 按滚动组件实际位置同步贴底状态：内容不足一屏（无可滚动范围）时短内容停在顶部
+   * 也是贴底，onReachEnd 不一定触发；Scroller.isAtEnd() 对两种情形都返回真实结果。
+   * 仅回答页（disableEdgeSpring）使用，避免影响问题、文章、日报等其他宿主。
+   */
+  private syncBottomEdgeFromScroller(): void {
+    if (!this.disableEdgeSpring || !this.headerHasLayout || this.viewportHeightVp <= 0) { return; }
+    try {
+      this.updateBottomEdge(this.scroller.isAtEnd());
+    } catch (_error) {
+      // 滚动组件尚未完成布局时保持现有状态，下一次交互起点会再次同步。
     }
   }
 
