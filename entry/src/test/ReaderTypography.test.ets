@@ -21,7 +21,7 @@ import {
   readerHeadingFontSize
 } from '../main/ets/pages/ReaderTypography';
 import { parseZhihuHtml, ReaderBlock, ReaderBlockKind } from 'reader';
-import { readerBlockLeadingSpace, readerCachedRows } from '../main/ets/pages/ReaderBlockLayout';
+import { readerBlockLeadingSpace, readerCachedRows, readerFormulaUrls, ReaderFormulaWindow } from '../main/ets/pages/ReaderBlockLayout';
 
 export default function readerTypographyTest(): void {
   describe('readerTypographyTest', () => {
@@ -30,9 +30,13 @@ export default function readerTypographyTest(): void {
       const blocks = parseZhihuHtml('<p>' + formula + '</p><p>令' + formula + '</p>');
       // 第一行是头部，连续阅读还有非正文行。两种公式都应在进入屏幕前挂载。
       expect(readerCachedRows(true, -1, 3, 21, (i: number): ReaderBlock | undefined =>
-        i === 20 ? blocks[0] : undefined)).assertEqual(18);
+        i === 20 ? blocks[0] : undefined)).assertEqual(32);
       expect(readerCachedRows(true, 30, 33, 50, (i: number): ReaderBlock | undefined =>
-        i === 45 ? blocks[1] : undefined)).assertEqual(18);
+        i === 45 ? blocks[1] : undefined)).assertEqual(32);
+      expect(readerCachedRows(true, 40, 44, 50, (i: number): ReaderBlock | undefined =>
+        i === 8 ? blocks[1] : undefined)).assertEqual(32);
+      expect(readerCachedRows(true, 41, 44, 50, (i: number): ReaderBlock | undefined =>
+        i === 8 ? blocks[1] : undefined)).assertEqual(6);
     });
 
     it('boundsFormulaLookaheadAndHonorsPreloadPreference', 0, () => {
@@ -40,14 +44,64 @@ export default function readerTypographyTest(): void {
       let visited = 0;
       const lookup = (i: number): ReaderBlock | undefined => {
         visited++;
-        return i === 19 ? blocks[0] : undefined;
+        return i === 33 ? blocks[0] : undefined;
       };
-      expect(readerCachedRows(false, 18, 19, 20, lookup)).assertEqual(6);
+      expect(readerCachedRows(false, 32, 33, 34, lookup)).assertEqual(6);
       expect(visited).assertEqual(0);
       expect(readerCachedRows(true, -1, 0, 1000, lookup)).assertEqual(6);
-      expect(visited).assertEqual(19);
-      expect(readerCachedRows(true, 1, 1, 20, lookup)).assertEqual(18);
-      expect(readerCachedRows(true, 20, 22, 20, lookup)).assertEqual(6);
+      expect(visited).assertEqual(33);
+      expect(readerCachedRows(true, 1, 1, 34, lookup)).assertEqual(32);
+      expect(readerCachedRows(true, 34, 36, 34, lookup)).assertEqual(6);
+    });
+
+    it('prefetchesUniqueNearbyEquationsInBothDirections', 0, () => {
+      const base = 'https://www.zhihu.com/equation?tex=';
+      const blocks = parseZhihuHtml('<p><img eeimg="1" src="' + base + 'a" alt="a"></p>' +
+        '<p>令<img eeimg="2" src="' + base + 'b" alt="b"></p>' +
+        '<p><img eeimg="1" src="' + base + 'c" alt="c"></p>');
+      const urls = readerFormulaUrls(100, 103, 220, (i: number): ReaderBlock | undefined => {
+        if (i === 104 || i === 98) { return blocks[0]; }
+        if (i === 99) { return blocks[1]; }
+        if (i === 199) { return blocks[2]; }
+        expect(i >= 4 && i <= 199 && (i < 100 || i > 103)).assertTrue();
+        return undefined;
+      });
+      expect(urls.join(',')).assertEqual([base + 'a', base + 'b', base + 'c'].join(','));
+    });
+
+    it('usesLatestFormulaWindowAndLimitsConcurrentDownloads', 0, async () => {
+      const urls: string[] = [];
+      const finish: Array<() => void> = [];
+      const window = new ReaderFormulaWindow((url: string): Promise<void> => {
+        urls.push(url);
+        return new Promise<void>((resolve: () => void): void => { finish.push(resolve); });
+      });
+      const lookup = (index: number): ReaderBlock => {
+        return { id: String(index), kind: ReaderBlockKind.FORMULA, text: 'x',
+          sourceUrl: 'url' + index, inlineRuns: [] };
+      };
+      window.update(true, 10, 14, 150, lookup);
+      window.update(true, 90, 94, 150, lookup);
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 150); });
+      expect(urls.join(',')).assertEqual('url95,url89,url96,url88');
+      window.reset();
+      finish.forEach((resolve: () => void): void => { resolve(); });
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 0); });
+      expect(urls.length).assertEqual(4);
+    });
+
+    it('dropsQueuedFormulaDownloadsOnDisableOrLeaving', 0, async () => {
+      const blocks = parseZhihuHtml('<p><img eeimg="2" src="https://www.zhihu.com/equation?tex=x" alt="x"></p>');
+      let requests = 0;
+      const window = new ReaderFormulaWindow(async (_url: string): Promise<void> => { requests++; });
+      const lookup = (_index: number): ReaderBlock => blocks[0];
+      window.update(true, 1, 2, 10, lookup);
+      window.update(false, 1, 2, 10, lookup);
+      const other = new ReaderFormulaWindow(async (_url: string): Promise<void> => { requests++; });
+      other.update(true, 1, 2, 10, lookup);
+      other.reset();
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 150); });
+      expect(requests).assertEqual(0);
     });
 
     it('exposesUpstreamFontSizeLevels', 0, () => {

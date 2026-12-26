@@ -63,8 +63,8 @@ import { performConfirmHaptic } from '../platform/HapticFeedback';
 import { ShareOutcome, SharePayloadKind, ShareTextPayload } from '../platform/ShareContracts';
 import { CollectionDialogComponent } from './CollectionDialogComponent';
 import { mergeSameRangeMarks } from './ContentAnnotations';
-import { READER_CACHED_ROWS, readerCachedRows } from './ReaderBlockLayout';
-import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
+import { READER_CACHED_ROWS, ReaderFormulaWindow } from './ReaderBlockLayout';
+import { LinkCardMetaLoader, preloadReaderFormula, ReaderBlockView } from './ReaderBlockView';
 import { SegmentPill } from './components/SegmentPill';
 import { ContentImagePreview } from './NativeContentDocument';
 import { scrollFeelAdjustedOffset, scrollFeelProfile } from './ReadingTweaks';
@@ -249,6 +249,8 @@ export struct ContinuousAnswerPage {
   @StorageProp('preloadOptimization') @Watch('updateCachedRows')
   private preloadOptimization: string = PreloadOptimizationMode.ON;
   @State private cachedRows: number = READER_CACHED_ROWS;
+  private readonly formulaWindow: ReaderFormulaWindow = new ReaderFormulaWindow(
+    (url: string): Promise<void> => preloadReaderFormula(url, this.getUIContext()));
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   @StorageProp('contentBlockSpacing') private blockSpacingPercent: number = 100;
   /** 正文滚动手感档位：只影响跟手拖动增益与惯性摩擦，不改变正文排版。 */
@@ -491,6 +493,7 @@ export struct ContinuousAnswerPage {
       clearTimeout(this.restoreTimer);
       this.restoreTimer = -1;
     }
+    this.formulaWindow.reset();
     clearFormulaByteCache();
     AppStorage.setOrCreate('continuousAnswerTitles', updateContinuousAnswerTitle(
       AppStorage.get<Array<ContinuousAnswerTitleState>>('continuousAnswerTitles') ?? [], this.routeId()));
@@ -969,9 +972,9 @@ export struct ContinuousAnswerPage {
   }
 
   private updateCachedRows(): void {
-    this.cachedRows = readerCachedRows(this.preloadOptimization === PreloadOptimizationMode.ON,
+    this.cachedRows = this.formulaWindow.update(this.preloadOptimization === PreloadOptimizationMode.ON,
       this.firstVisibleIndex, this.lastVisibleIndex,
-      this.dataSource.totalCount(), (index: number): ReaderBlock | undefined => this.dataSource.rowAt(index).block);
+      this.dataSource.totalCount(), (index: number): ReaderBlock | undefined => this.dataSource.rowAt(index)?.block);
   }
 
   private updateActiveAnswer(): void {
@@ -1907,6 +1910,7 @@ export struct ContinuousAnswerPage {
     this.lastFeedCanLoadMore = false;
     this.feedErrorLine = '';
     this.sessionSeedAnswerId = currentAnswerId;
+    this.formulaWindow.reset();
     this.dataSource.replaceAll([]);
     this.startReadingSession();
   }

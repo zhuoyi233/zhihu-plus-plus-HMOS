@@ -52,8 +52,8 @@ import {
   readerPositionFraction,
   readerPositionTargetY
 } from './ReaderPositionAnchor';
-import { READER_CACHED_ROWS, readerCachedRows } from './ReaderBlockLayout';
-import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
+import { READER_CACHED_ROWS, ReaderFormulaWindow } from './ReaderBlockLayout';
+import { LinkCardMetaLoader, preloadReaderFormula, ReaderBlockView } from './ReaderBlockView';
 import { DoubleTapDetector } from './DoubleTapDetector';
 import { destinationScrollRegistry } from './DestinationScrollRegistry';
 
@@ -584,6 +584,8 @@ export struct NativeContentDocument {
   @StorageProp('preloadOptimization') @Watch('updateCachedRows')
   private preloadOptimization: string = PreloadOptimizationMode.ON;
   @State private cachedRows: number = READER_CACHED_ROWS;
+  private readonly formulaWindow: ReaderFormulaWindow = new ReaderFormulaWindow(
+    (url: string): Promise<void> => preloadReaderFormula(url, this.getUIContext()));
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   /**
    * 主题切换 tick（EntryAbility 系统深浅色联动 / 设置页切换主题时递增）：
@@ -828,7 +830,8 @@ export struct NativeContentDocument {
   private updateCachedRows(): void {
     if (this.collapsibleActive) { return; }
     // WaterFlow 第 0 行是文章头部，正文从第 1 行开始。
-    this.cachedRows = readerCachedRows(this.preloadOptimization === PreloadOptimizationMode.ON,
+    const active = this.positionOwnerKey.length === 0 || this.positionIsActive();
+    this.cachedRows = this.formulaWindow.update(active && this.preloadOptimization === PreloadOptimizationMode.ON,
       this.positionFirstIndex - 1, this.positionLastIndex - 1,
       this.blocks.length, (index: number): ReaderBlock => this.blocks[index]);
   }
@@ -984,6 +987,7 @@ export struct NativeContentDocument {
     const active = this.positionIsActive();
     const wasActive = this.positionWasActive;
     this.positionWasActive = active;
+    if (this.positionMounted && active !== wasActive) { this.updateCachedRows(); }
     if (active) { this.positionEverActive = true; }
     if (active && !wasActive && this.positionMounted && this.answerDocumentKey.length > 0 &&
       this.linkCardMetaLoader === undefined) {
@@ -1117,6 +1121,7 @@ export struct NativeContentDocument {
     destinationScrollRegistry.unregister(this.scrollBindingKey, this.scroller);
     if (this.positionWasActive) { this.persistReaderPosition(true); }
     this.positionMounted = false;
+    this.formulaWindow.reset();
     this.positionWasActive = false;
     this.detachFlowSourceListener();
     if (this.focusRequestTimer >= 0) { clearTimeout(this.focusRequestTimer); }
