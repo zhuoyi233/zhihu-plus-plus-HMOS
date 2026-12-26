@@ -5,7 +5,7 @@ import {
 } from 'data';
 import { QuestionAnswersController, QuestionAnswersPhase, QuestionAnswersViewState } from '../main/ets/pages/QuestionAnswersState';
 import { QuestionAnswerNavigator } from '../main/ets/pages/QuestionAnswerNavigator';
-import { accumulateAnswerSwitchDrag } from '../main/ets/pages/AnswerSwitchGesture';
+import { accumulateAnswerBoundaryDrag, accumulateAnswerSwitchDrag } from '../main/ets/pages/AnswerSwitchGesture';
 
 class FakeQuestionAnswerRepository implements QuestionAnswerFeedRepository {
   readonly pages: QuestionAnswerFeedPage[];
@@ -22,10 +22,13 @@ class FakeQuestionAnswerRepository implements QuestionAnswerFeedRepository {
 
 class ControlledQuestionAnswerRepository implements QuestionAnswerFeedRepository {
   finish?: (page: QuestionAnswerFeedPage) => void;
+  fail?: (error: Error) => void;
   loadPage(_questionId: string, _order: QuestionAnswerSortOrder, _cursor?: string,
     _reset?: boolean): Promise<QuestionAnswerFeedPage> {
-    return new Promise<QuestionAnswerFeedPage>((resolve: (page: QuestionAnswerFeedPage) => void): void => {
+    return new Promise<QuestionAnswerFeedPage>((resolve: (page: QuestionAnswerFeedPage) => void,
+      reject: (error: Error) => void): void => {
       this.finish = resolve;
+      this.fail = reject;
     });
   }
   cancel(): void {}
@@ -182,10 +185,52 @@ export default function questionAnswerFeedTest(): void {
         { items: [content('3')], cursor: { isEnd: true, isStart: false, page: 2, total: 3 } }
       ]);
       const navigator = new QuestionAnswerNavigator('123', '2', seed, repository);
+      expect(navigator.isLastAnswer()).assertFalse();
       expect(await navigator.move(-1)).assertEqual('1');
+      expect(navigator.isFirstAnswer()).assertTrue();
       expect(await navigator.move(1)).assertEqual('2');
       expect(await navigator.move(1)).assertEqual('3');
+      expect(navigator.isLastAnswer()).assertTrue();
+      expect(navigator.isFirstAnswer()).assertFalse();
       expect(repository.calls).assertEqual(1);
+      navigator.dispose();
+    });
+
+    it('confirmsBoundariesOnlyAfterLocatingTheDirectAnswer', 0, async () => {
+      const repository = new ControlledQuestionAnswerRepository();
+      const navigator = new QuestionAnswerNavigator('123', '1', undefined, repository);
+      expect(navigator.isFirstAnswer()).assertFalse();
+      expect(navigator.isLastAnswer()).assertFalse();
+      repository.finish?.({ items: [content('1')],
+        cursor: { isEnd: true, isStart: true, page: 1, total: 1 } });
+      await new Promise<void>((resolve): void => { setTimeout(resolve, 0); });
+      expect(navigator.isFirstAnswer()).assertTrue();
+      expect(navigator.isLastAnswer()).assertTrue();
+      navigator.pause();
+      expect(navigator.isFirstAnswer()).assertFalse();
+      expect(navigator.isLastAnswer()).assertFalse();
+      navigator.dispose();
+    });
+
+    it('doesNotReportBoundariesAfterFirstPageFails', 0, async () => {
+      const repository = new ControlledQuestionAnswerRepository();
+      const navigator = new QuestionAnswerNavigator('123', '1', undefined, repository);
+      repository.fail?.(new Error('network timeout'));
+      await new Promise<void>((resolve): void => { setTimeout(resolve, 0); });
+      expect(navigator.errorMessage().length > 0).assertTrue();
+      expect(navigator.isFirstAnswer()).assertFalse();
+      expect(navigator.isLastAnswer()).assertFalse();
+      navigator.dispose();
+    });
+
+    it('doesNotReportBoundariesForAnEmptyAnswerList', 0, async () => {
+      const repository = new FakeQuestionAnswerRepository([
+        { items: [], cursor: { isEnd: true, isStart: true, page: 1, total: 0 } }
+      ]);
+      const navigator = new QuestionAnswerNavigator('123', '1', undefined, repository);
+      await new Promise<void>((resolve): void => { setTimeout(resolve, 0); });
+      expect(navigator.isFirstAnswer()).assertFalse();
+      expect(navigator.isLastAnswer()).assertFalse();
       navigator.dispose();
     });
 
@@ -209,6 +254,7 @@ export default function questionAnswerFeedTest(): void {
       expect(previousPreview?.answerId).assertEqual('1');
       expect(previousPreview?.authorName).assertEqual('作者');
       expect(await navigator.move(1)).assertEqual('3');
+      expect(navigator.isLastAnswer()).assertFalse();
       expect(await navigator.move(-1)).assertEqual('2');
       navigator.dispose();
     });
@@ -249,6 +295,19 @@ export default function questionAnswerFeedTest(): void {
         true, false, false, true)).assertEqual(0);
     });
 
+    it('accumulatesBoundaryDragOnlyTowardBlockedDirection', 0, () => {
+      // 最后一答向下滑：负数方向累计，反向拖动只回收已有位移。
+      expect(accumulateAnswerBoundaryDrag(-1, 0, -30)).assertEqual(-30);
+      expect(accumulateAnswerBoundaryDrag(-1, -30, -20)).assertEqual(-50);
+      expect(accumulateAnswerBoundaryDrag(-1, -50, 20)).assertEqual(-30);
+      expect(accumulateAnswerBoundaryDrag(-1, -10, 30)).assertEqual(0);
+      // 第一答向上滑：正数方向对称，且不会越过零点变成另一方向。
+      expect(accumulateAnswerBoundaryDrag(1, 0, 30)).assertEqual(30);
+      expect(accumulateAnswerBoundaryDrag(1, 30, 20)).assertEqual(50);
+      expect(accumulateAnswerBoundaryDrag(1, 10, -30)).assertEqual(0);
+      expect(accumulateAnswerBoundaryDrag(0, 0, -30)).assertEqual(0);
+    });
+
     it('navigatorSeedlessFallsBackToFirstWhenCurrentAbsent', 0, async () => {
       // 当前回答不在列表里（如被过滤）：首个非当前回答作为下一答；
       // 切走后「上一答」仍要能滑回入口回答（否则左滑之后无法右滑回来）。
@@ -265,8 +324,10 @@ export default function questionAnswerFeedTest(): void {
       // 入口回答不在列表里，但它仍作为列表首条之前的"虚拟上一答"存在。
       expect(navigator.hasPrevious()).assertTrue();
       expect(navigator.previousAnswerPreview()?.answerId).assertEqual('99');
+      expect(navigator.isFirstAnswer()).assertFalse();
       expect(await navigator.move(-1)).assertEqual('99');
       expect(navigator.hasPrevious()).assertFalse();
+      expect(navigator.isFirstAnswer()).assertFalse();
       // 回到入口后再左滑仍是列表首条。
       expect(await navigator.move(1)).assertEqual('7');
       navigator.dispose();

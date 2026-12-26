@@ -172,10 +172,16 @@ export function answerSwitchDurationMs(style: AnswerSwitchStyle): number {
 
 /** 预览页沿切换轴的实际位移：淡入淡出几乎不动，盖卡片只走一半多。 */
 export function answerSwitchTranslate(style: AnswerSwitchStyle, horizontal: boolean, delta: number): TranslateOptions {
+  return answerSwitchTranslateWithBoundary(style, horizontal, delta, 0);
+}
+
+/** 叠加无相邻回答时的边界阻力位移：边界反馈固定 1:1 跟手，不受切答样式缩放影响。 */
+export function answerSwitchTranslateWithBoundary(style: AnswerSwitchStyle, horizontal: boolean, delta: number,
+  boundaryOffset: number): TranslateOptions {
   const factor: number = style === AnswerSwitchStyle.FADE
     ? FADE_TRAVEL_RATIO
     : (style === AnswerSwitchStyle.STACK ? STACK_TRAVEL_RATIO : 1);
-  const scaled: number = delta * factor;
+  const scaled: number = delta * factor + boundaryOffset;
   return horizontal ? { x: scaled, y: 0 } : { x: 0, y: scaled };
 }
 

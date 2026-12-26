@@ -117,6 +117,16 @@ export class QuestionAnswerNavigator {
   }
   errorMessage(): string { return this.controller.snapshot().errorMessage; }
 
+  // 首拉中、失败、空列表或入口答尚未定位时 index 为 -1，不能据此断言首末答。
+  // 仍沿用相邻答规则，保留虚拟上一答和未加载的后续分页。
+  isFirstAnswer(): boolean {
+    return this.active && this.index === 0 && !this.hasPrevious();
+  }
+
+  isLastAnswer(): boolean {
+    return this.active && this.index >= 0 && !this.hasNext();
+  }
+
   pause(): void {
     this.active = false;
     this.cancelPreparedMove();

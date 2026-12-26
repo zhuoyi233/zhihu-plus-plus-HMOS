@@ -23,3 +23,15 @@ export function accumulateAnswerSwitchDrag(mode: string, rawDrag: number, visual
   }
   return rawDrag;
 }
+
+/**
+ * 边界反馈拖动量：已无相邻回答的方向只允许产生受阻方向的回弹位移。
+ * `direction` 为边界方向（-1 向下一答，1 向上一答），反向拖动只回收已有位移、不越过零点。
+ */
+export function accumulateAnswerBoundaryDrag(direction: number, rawDrag: number, delta: number): number {
+  if (direction === 0) {
+    return 0;
+  }
+  const next = rawDrag + delta;
+  return direction < 0 ? Math.min(0, next) : Math.max(0, next);
+}

@@ -26,7 +26,7 @@ import {
   answerSwitchPaneScale,
   answerSwitchProgressRatio,
   answerSwitchStyleValue,
-  answerSwitchTranslate
+  answerSwitchTranslateWithBoundary
 } from './ReadingTweaks';
 import { COMMENT_LOGIN_REQUIRED_MESSAGE, commentActionError } from './CommentState';
 import { preloadService } from './PreloadCenter';
@@ -151,7 +151,7 @@ import {
   ReadingQueueItem,
   recordReadingSourceOpen
 } from './ReadingQueue';
-import { accumulateAnswerSwitchDrag } from './AnswerSwitchGesture';
+import { accumulateAnswerBoundaryDrag, accumulateAnswerSwitchDrag } from './AnswerSwitchGesture';
 import { readerBottomInsetVp, readerCompactActions } from './ReaderViewportLayout';
 import { SegmentPill } from './components/SegmentPill';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -179,6 +179,8 @@ struct ContentDetailPage {
   @State private navigatorRevision: number = 0;
   /** 回答页过滑切换：纵向模式沿 Y 轴、横向模式沿 X 轴平移。 */
   @State private answerOverscrollOffset: number = 0;
+  /** 无相邻回答时的边界阻力位移（独立于切答过滑，不触发候选与提交）。 */
+  @State private answerBoundaryOffset: number = 0;
   /** 回答页可视宽度（vp）：横向相邻回答从左右整页之外随手势滑入。 */
   @State @Watch('onAnswerViewportWidthChanged') private answerViewportWidthVp: number = 0;
   /** 回答页可视高度（vp）：纵向相邻回答从上下整页之外随手势滑入。 */
@@ -189,6 +191,9 @@ struct ContentDetailPage {
   @State private contentAtTop: boolean = true;
   /** overscroll 原始拖动累计量（阻尼换算前）。 */
   private overscrollRawDrag: number = 0;
+  /** 边界反馈原始拖动累计量与边界方向（-1 下一答，1 上一答，0 未激活）。 */
+  private boundaryRawDrag: number = 0;
+  private boundaryDirection: number = 0;
   private readonly answerPaneScope: number = ++answerPaneSequence;
   @State private answerPanes: LoadedContentDetail[] = [];
   /** 已挂载邻答正文：-1 上一答、1 下一答（渲染集合由 answerPaneLayout 统一装配）。 */
@@ -1328,6 +1333,7 @@ struct ContentDetailPage {
         ? PanDirection.Horizontal : PanDirection.Vertical })
         .onActionStart((event: GestureEvent): void => {
           if (!this.isDisplayedContent(content) || this.navigatorBusy) { return; }
+          this.resetAnswerBoundaryDrag(false);
           this.overscrollPanPrevY = this.answerSwitchMode === 'horizontal' ? event.offsetX : event.offsetY;
           // 起手只预取已知相邻答，不推进索引或写阅读记录。
           if (this.answerSwitchMode === 'horizontal') {
@@ -3137,7 +3143,9 @@ struct ContentDetailPage {
 
   private answerPaneTranslate(content: LoadedContentDetail): TranslateOptions {
     const delta = this.answerOverscrollOffset + this.answerPaneDirection(content) * this.answerSwitchExtentVp();
-    return this.answerSwitchPageTranslate(delta);
+    return answerSwitchTranslateWithBoundary(answerSwitchStyleValue(this.answerSwitchStyle),
+      this.answerSwitchMode === 'horizontal', delta,
+      this.isDisplayedContent(content) ? this.answerBoundaryOffset : 0);
   }
 
   /** 拖动方向：负偏移切换下一答（+1），正偏移切换上一答（-1）。 */
@@ -3406,7 +3414,7 @@ struct ContentDetailPage {
   /** 整页预览/冻结页沿切换轴的位移（横向 X、纵向 Y）；位移比例随样式变化，见 ReadingTweaks。 */
   private answerSwitchPageTranslate(delta: number): TranslateOptions {
     const horizontal: boolean = this.answerSwitchMode === 'horizontal';
-    return answerSwitchTranslate(answerSwitchStyleValue(this.answerSwitchStyle), horizontal, delta);
+    return answerSwitchTranslateWithBoundary(answerSwitchStyleValue(this.answerSwitchStyle), horizontal, delta, 0);
   }
 
   /** 切答过渡的跟手比例（0~1）：已过滑距离 / 一页跨度。 */
@@ -3492,12 +3500,23 @@ struct ContentDetailPage {
       // 建词时已置位（手指未动 pan 不会 start），此处只是兜底；若拖动中途才建立选区，
       // 已累计的偏移立即回位。
       if (this.answerOverscrollOffset !== 0) { this.cancelAnswerOverscrollPan(); }
+      this.resetAnswerBoundaryDrag(false);
       return;
     }
     const primaryOffset = this.answerSwitchMode === 'horizontal' ? event.offsetX : event.offsetY;
     const delta = primaryOffset - this.overscrollPanPrevY;
     this.overscrollPanPrevY = primaryOffset;
     if (delta === 0 || this.navigatorBusy) { return; }
+    // 正常切答过滑已有位移时沿原路径处理，边界反馈只在无切答偏移时独立激活。
+    if (this.answerOverscrollOffset === 0 && this.overscrollRawDrag === 0) {
+      if (this.boundaryDirection === 0) {
+        this.boundaryDirection = this.answerBoundaryDirection(delta);
+      }
+      if (this.boundaryDirection !== 0) {
+        this.updateAnswerBoundaryDrag(delta);
+        return;
+      }
+    }
     const nextRawDrag = accumulateAnswerSwitchDrag(this.answerSwitchMode, this.overscrollRawDrag,
       this.answerOverscrollOffset, delta, this.contentAtTop, this.contentAtBottom,
       this.navigatorHasPrevious(), this.navigatorHasNext());
@@ -3513,6 +3532,54 @@ struct ContentDetailPage {
     this.ensureAnswerDragCandidate();
   }
 
+  /** 仅在导航器确认首末答后反馈边界，列表尚未就绪时保持静默。 */
+  private answerBoundaryDirection(delta: number): number {
+    if (delta < 0 && (this.answerSwitchMode === 'horizontal' || this.contentAtBottom)) {
+      return this.answerNavigator?.isLastAnswer() ? -1 : 0;
+    }
+    if (delta > 0 && (this.answerSwitchMode === 'horizontal' || this.contentAtTop)) {
+      return this.answerNavigator?.isFirstAnswer() ? 1 : 0;
+    }
+    return 0;
+  }
+
+  /** 边界阻力拖动：只更新独立偏移，不预取、不创建候选、不进入切答提交。 */
+  private updateAnswerBoundaryDrag(delta: number): void {
+    if (this.boundaryDirection === 0) { return; }
+    const next = accumulateAnswerBoundaryDrag(this.boundaryDirection, this.boundaryRawDrag, delta);
+    this.boundaryRawDrag = next;
+    if (next === 0) {
+      this.boundaryDirection = 0;
+      this.answerBoundaryOffset = 0;
+      return;
+    }
+    this.answerBoundaryOffset = dampedOverscrollOffset(next, ANSWER_BOUNDARY_OVERSCROLL_MAX_OFFSET,
+      ANSWER_BOUNDARY_OVERSCROLL_DAMPING_FACTOR);
+  }
+
+  private resetAnswerBoundaryDrag(animated: boolean): void {
+    this.boundaryRawDrag = 0;
+    this.boundaryDirection = 0;
+    if (this.answerBoundaryOffset === 0) { return; }
+    if (animated) {
+      this.getUIContext().animateTo({ curve: curves.springMotion(0.32, 0.78) }, (): void => {
+        this.answerBoundaryOffset = 0;
+      });
+    } else {
+      this.answerBoundaryOffset = 0;
+    }
+  }
+
+  private showAnswerBoundaryHint(direction: number): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({
+        message: direction < 0 ? '已经是最后一个回答' : '已经是第一个回答'
+      });
+    } catch (_error) {
+      // 提示失败不影响正文与手势状态。
+    }
+  }
+
   /** 统一写入 overscroll 偏移：纵向广播标题栏淡出，横向广播同轴位移。 */
   private applyOverscrollOffset(value: number): void {
     this.answerOverscrollOffset = value;
@@ -3522,6 +3589,15 @@ struct ContentDetailPage {
 
   /** 松手：达到阈值切换回答（顶部过滑切上一答、底部过滑切下一答，无回弹）；否则弹簧回位。 */
   private onAnswerOverscrollPanEnd(): void {
+    if (this.boundaryDirection !== 0 || this.boundaryRawDrag !== 0 || this.answerBoundaryOffset !== 0) {
+      const direction = this.boundaryDirection !== 0
+        ? this.boundaryDirection : (this.answerBoundaryOffset < 0 ? -1 : 1);
+      const showHint = Math.abs(this.boundaryRawDrag) >= ANSWER_BOUNDARY_HINT_THRESHOLD &&
+        this.answerBoundaryDirection(direction) === direction;
+      this.resetAnswerBoundaryDrag(true);
+      if (showHint) { this.showAnswerBoundaryHint(direction); }
+      return;
+    }
     if (this.kind !== ContentDetailKind.ANSWER || this.answerOverscrollOffset === 0) {
       this.overscrollRawDrag = 0;
       return;
@@ -3541,6 +3617,7 @@ struct ContentDetailPage {
   /** 过滑手势被系统中断：不判定阈值、不触发切换，直接弹簧回位并清零原始拖动量。
    * 系统取消同时作废候选与旧事务，避免晚到的动画继续提交。 */
   private cancelAnswerOverscrollPan(): void {
+    this.resetAnswerBoundaryDrag(false);
     if (this.navigatorBusy) { this.invalidateAnswerSwitch(); return; }
     if (this.answerOverscrollOffset === 0) { return; }
     void this.cancelAnswerDrag();
@@ -3564,6 +3641,7 @@ struct ContentDetailPage {
 
   /** 切换回答/页面离开时归零 overscroll（animated=false 跳过回弹动画）。 */
   private resetAnswerOverscroll(animated: boolean): void {
+    this.resetAnswerBoundaryDrag(animated);
     if (this.answerOverscrollOffset === 0 && this.overscrollRawDrag === 0) {
       this.applyOverscrollOffset(0);
       return;
@@ -4782,6 +4860,11 @@ const ANSWER_HORIZONTAL_TRIGGER_THRESHOLD: number = 46;
 const ANSWER_OVERSCROLL_TRIGGER_THRESHOLD: number = 80;
 /** 回答下滑切换：阻尼系数，对齐上游 DAMPING_FACTOR。 */
 const ANSWER_OVERSCROLL_DAMPING_FACTOR: number = 1.2;
+/** 无相邻回答时的边界阻力上限（vp）与阻尼系数：给出可感知回弹但不误认为在切页。 */
+const ANSWER_BOUNDARY_OVERSCROLL_MAX_OFFSET: number = 32;
+const ANSWER_BOUNDARY_OVERSCROLL_DAMPING_FACTOR: number = 1;
+/** 达到该原始拖动量才提示“已经是最后一个/第一个回答”，过滤轻触抖动。 */
+const ANSWER_BOUNDARY_HINT_THRESHOLD: number = 12;
 
 /** tanh 阻尼（对齐上游 dampedOverscrollOffset）：位移趋近上限时增益渐减。 */
 function dampedOverscrollOffset(rawDelta: number, maxOverscroll: number, dampingFactor: number): number {

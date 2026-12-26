@@ -23,7 +23,8 @@ import {
   answerSwitchPaneOpacity,
   answerSwitchPaneScale,
   answerSwitchProgressRatio,
-  answerSwitchTranslate
+  answerSwitchTranslate,
+  answerSwitchTranslateWithBoundary
 } from '../main/ets/pages/ReadingTweaks';
 import { HomePendingFeed } from '../main/ets/pages/PreloadCenter';
 import {
@@ -135,6 +136,13 @@ export default function readingExperienceTest(): void {
       expect(answerSwitchPaneOpacity(AnswerSwitchStyle.FADE, true, false, 1)).assertEqual(1);
       expect(answerSwitchPaneOpacity(AnswerSwitchStyle.FADE, true, true, 1)).assertEqual(0.1);
       expect(answerSwitchPaneOpacity(AnswerSwitchStyle.FADE, false, true, 0)).assertEqual(0);
+      // 边界阻力位移不随切答样式缩放，且只作用于切换轴。
+      const boundaryY = answerSwitchTranslateWithBoundary(AnswerSwitchStyle.FADE, false, 0, -20);
+      expect(Number(boundaryY.x)).assertEqual(0);
+      expect(Number(boundaryY.y)).assertEqual(-20);
+      const boundaryX = answerSwitchTranslateWithBoundary(AnswerSwitchStyle.SLIDE, true, 0, 24);
+      expect(Number(boundaryX.x)).assertEqual(24);
+      expect(Number(boundaryX.y)).assertEqual(0);
     });
 
     it('commitsPreparedHomePageOnlyWhenItIsUsable', 0, () => {
