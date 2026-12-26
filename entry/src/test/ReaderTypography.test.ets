@@ -20,11 +20,36 @@ import {
   readerBodyLineHeight,
   readerHeadingFontSize
 } from '../main/ets/pages/ReaderTypography';
-import { ReaderBlock, ReaderBlockKind } from 'reader';
-import { readerBlockLeadingSpace } from '../main/ets/pages/ReaderBlockLayout';
+import { parseZhihuHtml, ReaderBlock, ReaderBlockKind } from 'reader';
+import { readerBlockLeadingSpace, readerCachedRows } from '../main/ets/pages/ReaderBlockLayout';
 
 export default function readerTypographyTest(): void {
   describe('readerTypographyTest', () => {
+    it('preparesUpcomingBlockAndInlineFormulasBeforeScrolling', 0, () => {
+      const formula = '<img eeimg="1" src="https://www.zhihu.com/equation?tex=x" alt="x">';
+      const blocks = parseZhihuHtml('<p>' + formula + '</p><p>令' + formula + '</p>');
+      // 第一行是头部，连续阅读还有非正文行。两种公式都应在进入屏幕前挂载。
+      expect(readerCachedRows(true, -1, 3, 21, (i: number): ReaderBlock | undefined =>
+        i === 20 ? blocks[0] : undefined)).assertEqual(18);
+      expect(readerCachedRows(true, 30, 33, 50, (i: number): ReaderBlock | undefined =>
+        i === 45 ? blocks[1] : undefined)).assertEqual(18);
+    });
+
+    it('boundsFormulaLookaheadAndHonorsPreloadPreference', 0, () => {
+      const blocks = parseZhihuHtml('<p><img eeimg="2" src="https://www.zhihu.com/equation?tex=x" alt="x"></p>');
+      let visited = 0;
+      const lookup = (i: number): ReaderBlock | undefined => {
+        visited++;
+        return i === 19 ? blocks[0] : undefined;
+      };
+      expect(readerCachedRows(false, 18, 19, 20, lookup)).assertEqual(6);
+      expect(visited).assertEqual(0);
+      expect(readerCachedRows(true, -1, 0, 1000, lookup)).assertEqual(6);
+      expect(visited).assertEqual(19);
+      expect(readerCachedRows(true, 1, 1, 20, lookup)).assertEqual(18);
+      expect(readerCachedRows(true, 20, 22, 20, lookup)).assertEqual(6);
+    });
+
     it('exposesUpstreamFontSizeLevels', 0, () => {
       const levels = contentFontSizeLevels();
       // 50..120 step 5（15 档）+ 130..200 step 10（8 档）= 23 档，无 125。

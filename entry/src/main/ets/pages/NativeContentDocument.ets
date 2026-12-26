@@ -20,6 +20,7 @@ import {
   LinkCardMeta,
   LinkCardMetaRepository,
   SegmentInfoParagraph,
+  PreloadOptimizationMode,
   ScrollFeelPreset,
   decodeScrollFeelPreset
 } from 'data';
@@ -47,6 +48,7 @@ import {
   readerPositionFraction,
   readerPositionTargetY
 } from './ReaderPositionAnchor';
+import { READER_CACHED_ROWS, readerCachedRows } from './ReaderBlockLayout';
 import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
 import { DoubleTapDetector } from './DoubleTapDetector';
 import { destinationScrollRegistry } from './DestinationScrollRegistry';
@@ -560,6 +562,9 @@ export struct NativeContentDocument {
   @StorageProp('pageTurnPercent') private pageTurnPercent: number = 90;
   @StorageProp('showPageTurnGuide') private showPageTurnGuide: boolean = false;
   @StorageProp('showContentEndMarker') private showContentEndMarker: boolean = false;
+  @StorageProp('preloadOptimization') @Watch('updateCachedRows')
+  private preloadOptimization: string = PreloadOptimizationMode.ON;
+  @State private cachedRows: number = READER_CACHED_ROWS;
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   /**
    * 主题切换 tick（EntryAbility 系统深浅色联动 / 设置页切换主题时递增）：
@@ -797,7 +802,16 @@ export struct NativeContentDocument {
     const hasImage = blocks.some((block: ReaderBlock): boolean => block.kind === ReaderBlockKind.IMAGE);
     this.collapsibleActive = this.collapsible && (plainLength >= 100 || hasImage);
     this.prepareReaderPosition();
+    this.updateCachedRows();
     this.onDocumentPrepared?.();
+  }
+
+  private updateCachedRows(): void {
+    if (this.collapsibleActive) { return; }
+    // WaterFlow 第 0 行是文章头部，正文从第 1 行开始。
+    this.cachedRows = readerCachedRows(this.preloadOptimization === PreloadOptimizationMode.ON,
+      this.positionFirstIndex - 1, this.positionLastIndex - 1,
+      this.blocks.length, (index: number): ReaderBlock => this.blocks[index]);
   }
 
   private prepareReaderPosition(): void {
@@ -1230,7 +1244,7 @@ export struct NativeContentDocument {
         .contentEndOffset(this.bottomInsetVp)
         // 起始内缩随正文滚动（同 contentEndOffset 思路）：视口可延伸到悬浮顶栏之下，
         // 未滚动时正文仍从顶栏下方开始，滚动后正文从玻璃顶栏背后穿过。
-        .cachedCount(6)
+        .cachedCount(this.cachedRows)
         .edgeEffect(this.disableEdgeSpring ? EdgeEffect.None : EdgeEffect.Spring)
         // 滚动手感：摩擦系数决定松手后的滑行距离，onScrollFrameBegin 只换算手指拖动阶段的位移，
         // 惯性帧原样放行（档位含义见 ReadingTweaks）。
@@ -1255,6 +1269,7 @@ export struct NativeContentDocument {
         .onScrollIndex((start: number, end: number): void => {
           this.positionFirstIndex = start;
           this.positionLastIndex = end;
+          this.updateCachedRows();
           this.schedulePositionSave();
         })
         .onScrollStop((): void => {

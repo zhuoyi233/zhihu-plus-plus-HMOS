@@ -39,6 +39,7 @@ import {
   SegmentInfoMeta,
   SegmentInfoParagraph,
   SegmentReactionRepository,
+  PreloadOptimizationMode,
   ScrollFeelPreset,
   decodeScrollFeelPreset,
   UserProfile,
@@ -62,6 +63,7 @@ import { performConfirmHaptic } from '../platform/HapticFeedback';
 import { ShareOutcome, SharePayloadKind, ShareTextPayload } from '../platform/ShareContracts';
 import { CollectionDialogComponent } from './CollectionDialogComponent';
 import { mergeSameRangeMarks } from './ContentAnnotations';
+import { READER_CACHED_ROWS, readerCachedRows } from './ReaderBlockLayout';
 import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
 import { SegmentPill } from './components/SegmentPill';
 import { ContentImagePreview } from './NativeContentDocument';
@@ -244,6 +246,9 @@ export struct ContinuousAnswerPage {
   @State private exportSheetBusy: boolean = false;
   private readonly articleExportService: ArticleExportService = new ArticleExportService();
 
+  @StorageProp('preloadOptimization') @Watch('updateCachedRows')
+  private preloadOptimization: string = PreloadOptimizationMode.ON;
+  @State private cachedRows: number = READER_CACHED_ROWS;
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   @StorageProp('contentBlockSpacing') private blockSpacingPercent: number = 100;
   /** 正文滚动手感档位：只影响跟手拖动增益与惯性摩擦，不改变正文排版。 */
@@ -681,6 +686,7 @@ export struct ContinuousAnswerPage {
     });
     rows.push(continuousStreamEndRow(this.endRowLabel(false)));
     this.dataSource.replaceAll(rows);
+    this.updateCachedRows();
     this.streamBuilt = true;
     const target = this.sessionSeedAnswerId.length > 0 ? this.sessionSeedAnswerId : (ordered.length > 0 ? ordered[0] : '');
     if (target.length > 0) {
@@ -845,6 +851,7 @@ export struct ContinuousAnswerPage {
       this.clearRowMeasurements(answerId);
     }
     const startIndex = this.dataSource.replaceBodyRows(answerId, nextRows);
+    this.updateCachedRows();
     if (touchesViewport && startIndex >= 0 && !this.referenceNavigator?.isNavigating()) {
       this.scheduleAnchorRestore();
     }
@@ -959,6 +966,12 @@ export struct ContinuousAnswerPage {
     if (rect.y + Math.min(previous, newHeight) <= referenceY) {
       this.scroller.scrollBy(0, delta);
     }
+  }
+
+  private updateCachedRows(): void {
+    this.cachedRows = readerCachedRows(this.preloadOptimization === PreloadOptimizationMode.ON,
+      this.firstVisibleIndex, this.lastVisibleIndex,
+      this.dataSource.totalCount(), (index: number): ReaderBlock | undefined => this.dataSource.rowAt(index).block);
   }
 
   private updateActiveAnswer(): void {
@@ -1949,7 +1962,7 @@ export struct ContinuousAnswerPage {
         .width('100%')
         .height('100%')
         .scrollBar(BarState.Off)
-        .cachedCount(6)
+        .cachedCount(this.cachedRows)
         .edgeEffect(EdgeEffect.Spring)
         // 滚动手感：摩擦系数决定松手后的滑行距离，onScrollFrameBegin 只换算手指拖动阶段的位移，
         // 惯性帧原样放行，避免二次放大导致滑行失控（档位含义见 ReadingTweaks）。
@@ -1971,6 +1984,7 @@ export struct ContinuousAnswerPage {
         .onScrollIndex((start: number, end: number): void => {
           this.firstVisibleIndex = start;
           this.lastVisibleIndex = end;
+          this.updateCachedRows();
           this.updateActiveAnswer();
         })
         .onTouch((event: TouchEvent): void => {
