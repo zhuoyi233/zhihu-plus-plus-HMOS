@@ -25,6 +25,16 @@ export interface ImageDisplaySize {
   height: number;
 }
 
+/** 预览按 ImageFit.Contain 等比缩放，衬底与拖动边界共用实际图像尺寸。 */
+export function previewImageSize(ratio: number, width: number, height: number): ImageDisplaySize {
+  if (!(ratio > 0 && width > 0 && height > 0)) {
+    return { width: 0, height: 0 };
+  }
+  return ratio > width / height
+    ? { width: width, height: width / ratio }
+    : { width: height * ratio, height: height };
+}
+
 /** 最小显示占比：不足 30% 的小图放大到 30%，避免缩略图过小。 */
 export const IMAGE_MIN_DISPLAY_PROPORTION = 0.3;
 

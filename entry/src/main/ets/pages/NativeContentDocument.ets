@@ -27,6 +27,8 @@ import {
 import {
   clearFormulaByteCache,
   isTrustedReaderImageUrl,
+  previewImageSize,
+  READER_IMAGE_BACKDROP,
   parseZhihuHtml,
   ReaderBlock,
   ReaderBlockDataSource,
@@ -116,9 +118,9 @@ export struct ContentImagePreview {
   private statusTimerId: number = -1;
   private pinchStartScale: number = 1;
   /** 源图宽高比与容器尺寸：用于计算放大后允许的平移范围。 */
-  private imageRatio: number = 0;
-  private containerWidth: number = 0;
-  private containerHeight: number = 0;
+  @State private imageRatio: number = 0;
+  @State private containerWidth: number = 0;
+  @State private containerHeight: number = 0;
   private panStartX: number = 0;
   private panStartY: number = 0;
 
@@ -131,6 +133,16 @@ export struct ContentImagePreview {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      // 只给实际画面铺底，保留四周的深色遮罩与全屏手势区域。
+      if (this.imageRatio > 0) {
+        Rect()
+          .width(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).width)
+          .height(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).height)
+          .fill(READER_IMAGE_BACKDROP)
+          .scale({ x: this.previewScale, y: this.previewScale, z: 1 })
+          .translate({ x: this.previewOffsetX, y: this.previewOffsetY })
+          .hitTestBehavior(HitTestMode.None)
+      }
       Image(this.url)
         .id('content_image_preview')
         .width('100%')
@@ -208,20 +220,12 @@ export struct ContentImagePreview {
 
   /** 放大后单指平移的最大位移：超出适配尺寸的部分才允许拖动（对齐 telephoto 平移边界）。 */
   private maxPreviewOffsetX(): number {
-    if (this.containerWidth <= 0 || this.containerHeight <= 0 || this.imageRatio <= 0) {
-      return 0;
-    }
-    const ratio = this.containerWidth / this.containerHeight;
-    const baseWidth = this.imageRatio > ratio ? this.containerWidth : this.containerHeight * this.imageRatio;
+    const baseWidth = previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).width;
     return Math.max(0, (baseWidth * this.previewScale - this.containerWidth) / 2);
   }
 
   private maxPreviewOffsetY(): number {
-    if (this.containerWidth <= 0 || this.containerHeight <= 0 || this.imageRatio <= 0) {
-      return 0;
-    }
-    const ratio = this.containerWidth / this.containerHeight;
-    const baseHeight = this.imageRatio > ratio ? this.containerWidth / this.imageRatio : this.containerHeight;
+    const baseHeight = previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).height;
     return Math.max(0, (baseHeight * this.previewScale - this.containerHeight) / 2);
   }
 

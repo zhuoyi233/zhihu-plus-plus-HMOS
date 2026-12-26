@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { computeImageDisplaySize } from 'reader';
+import { computeImageDisplaySize, previewImageSize } from 'reader';
 
 /**
  * 详情页图片显示尺寸策略测试（规则见 reader ReaderImageSizing.ets）。
@@ -9,6 +9,17 @@ export default function readerImageSizingTest(): void {
   describe('readerImageSizingTest', () => {
     const SCREEN_W = 360;
     const SCREEN_H = 780;
+
+    it('fitsPreviewBackdropToImageWithoutCoveringLetterbox', 0, () => {
+      const diagram = previewImageSize(1016 / 540, 440, 744);
+      expect(diagram.width).assertEqual(440);
+      expect(Math.round(diagram.height)).assertEqual(234);
+      const portrait = previewImageSize(0.5, 744, 440);
+      expect(portrait.width).assertEqual(220);
+      expect(portrait.height).assertEqual(440);
+      expect(previewImageSize(0, 440, 744).width).assertEqual(0);
+      expect(previewImageSize(2, 0, 0).height).assertEqual(0);
+    });
 
     it('scalesUpTinyWideImageTo30PercentScreen', 0, () => {
       // 图片 100×200（宽高比 0.5 ＞ 屏比 0.4615，横向主导），宽占比 27.8% ＜ 30% → 放大至 30% 屏宽。

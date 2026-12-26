@@ -2,6 +2,9 @@ import { display } from '@kit.ArkUI';
 import { ReaderBlock, ReaderBlockKind } from './ReaderDocument';
 import { ImageDisplaySize, computeImageDisplaySize } from './ReaderImageSizing';
 
+/** 透明插图常含黑色公式和连线，使用浅色衬底，避免混入深色页面或预览遮罩。 */
+export const READER_IMAGE_BACKDROP = '#E5E5E5';
+
 /** 加载完成前的占位比例，解码后使用源图比例。 */
 const IMAGE_PLACEHOLDER_ASPECT_RATIO = 4 / 3;
 
@@ -91,6 +94,7 @@ export struct ReaderImageBlock {
         .width(this.displayWidthVp > 0 ? this.displayWidthVp : '80%')
         .aspectRatio(this.imageAspectRatio)
         .objectFit(ImageFit.Contain)
+        .backgroundColor(this.displayWidthVp > 0 && !this.failed ? READER_IMAGE_BACKDROP : Color.Transparent)
         .onComplete((event) => {
           this.failed = false;
           if (event !== undefined && event.width > 0 && event.height > 0) {
