@@ -8,6 +8,7 @@ import {
   boxedFormulaTextLayout,
   formulaDecodePixelsPerEx,
   formulaDisplaySize,
+  formulaRenderUrl,
   formulaSvgExSize,
   formulaSvgTextRuns,
   isMathJaxErrorSvg,
@@ -144,6 +145,36 @@ export default function readerDocumentTest(): void {
       expect(untrusted[0].inlineRuns.length).assertEqual(0);
     });
 
+    it('removesTrailingEquationBreakWithoutChangingFallbackText', 0, () => {
+      // 回答 2116132233203421638：末尾带 \\ 的拉普拉斯变换宽 75ex，去掉后为 27.072ex。
+      const tex = '(\\mathcal{L}f)(s) = \\int_0^\\infty e^{-su} f(u)\\,du';
+      const url = 'https://www.zhihu.com/equation?tex=';
+      const source = url + encodeURIComponent(tex).replace(/%20/g, '+') + '%5C%5C';
+      const blocks = parseZhihuHtml('<p><img eeimg="1" src="' + source + '" alt="' + tex + '\\\\"/></p>');
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[0].sourceUrl).assertEqual(url + encodeURIComponent(tex));
+      expect(blocks[0].text).assertEqual(tex + '\\\\');
+    });
+
+    it('keepsInternalRowsAndOtherEquationParameters', 0, () => {
+      const tex = '\\begin{aligned}a&=b+c\\\\&=d\\end{aligned}';
+      const url = 'https://www.zhihu.com/equation?mode=display&tex=' + encodeURIComponent(tex);
+      const suffix = '&size=2#formula';
+      expect(formulaRenderUrl(url + '%5c%5c+%5C%5C%0A' + suffix)).assertEqual(url + suffix);
+      const matrix = '\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}';
+      const original = 'https://www.zhihu.com/equation?tex=' + encodeURIComponent(matrix);
+      expect(formulaRenderUrl(original)).assertEqual(original);
+    });
+
+    it('leavesRegularFormulasAndUnrelatedUrlFieldsAlone', 0, () => {
+      const url = 'https://www.zhihu.com/equation?tex=';
+      const original = url + 'a+%2B+b&extra=%5C%5C';
+      expect(formulaRenderUrl(original)).assertEqual(original);
+      expect(formulaRenderUrl(url + 'x%5C')).assertEqual(url + 'x%5C');
+      expect(formulaRenderUrl(url + '%5C%5C')).assertEqual(url + '%5C%5C');
+      expect(formulaRenderUrl('https://example.com/equation?tex=x%5C%5C')).assertEqual('');
+    });
+
     it('sizesFormulasByFontAndIntrinsicSizeWithoutStretchingToLineWidth', 0, () => {
       // 入参为公式 SVG 的 ex 固有尺寸（如 6ex × 2ex 的公式，18fp 正文按 0.5em/ex 换算）。
       const small = formulaDisplaySize(6, 2, 18, 1200);
@@ -269,6 +300,39 @@ export default function readerDocumentTest(): void {
       expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
       expect(blocks[0].sourceUrl).assertEqual('https://www.zhihu.com/equation?tex=x%5E2');
       expect(blocks[0].text).assertEqual('x^2');
+    });
+
+    it('rendersStandaloneInlineMarkedMatrixAsBlockFormula', 0, () => {
+      // #133：专栏 454847217 中的矩阵独占一段，但仍标为 eeimg="1"。
+      const url = 'https://www.zhihu.com/equation?tex=+%5Cbegin%7Bmatrix%7D1%262%5Cend%7Bmatrix%7D+';
+      const blocks = parseZhihuHtml('<p data-pid="mbr8Pma8"><img src="' + url +
+        '" alt=" \\begin{matrix}1&amp;2\\end{matrix} " eeimg="1"/> </p>');
+      expect(blocks.length).assertEqual(1);
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[0].sourceUrl).assertEqual(url);
+      expect(blocks[0].text).assertEqual('\\begin{matrix}1&2\\end{matrix}');
+    });
+
+    it('preservesOrderAndSourceChecksForAdjacentFormulasAndImages', 0, () => {
+      const blocks = parseZhihuHtml('<p><img eeimg="1" src="https://www.zhihu.com/equation?tex=x" alt="x">' +
+        '<img src="https://picx.zhimg.com/a.jpg" alt="图">' +
+        '<img eeimg="2" src="https://www.zhihu.com/equation?tex=y" alt="y">' +
+        '<img eeimg="1" src="https://example.com/equation?tex=z" alt="z"></p>');
+      expect(blocks.length).assertEqual(4);
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[1].kind).assertEqual(ReaderBlockKind.IMAGE);
+      expect(blocks[1].sourceUrl).assertEqual('https://picx.zhimg.com/a.jpg');
+      expect(blocks[2].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[2].sourceUrl).assertEqual('https://www.zhihu.com/equation?tex=y');
+      expect(blocks[3].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[3].sourceUrl).assertEqual('');
+      expect(blocks[3].text).assertEqual('z');
+    });
+
+    it('keepsStandaloneFigureEquationsOutOfImageCaptions', 0, () => {
+      const blocks = parseZhihuHtml('<figure><img eeimg="1" src="https://www.zhihu.com/equation?tex=x" ' +
+        'alt="x"></figure><figure><img eeimg="2" src="https://www.zhihu.com/equation?tex=y" alt="y"></figure>');
+      expect(readerDocumentStats(blocks).blockFormulaCount).assertEqual(2);
     });
 
     it('reportsDocumentStats', 0, () => {

@@ -1,5 +1,5 @@
 import { parseAbsoluteUrl } from 'core';
-import { isTrustedFormulaUrl } from './FormulaSourcePolicy';
+import { formulaRenderUrl } from './FormulaSourcePolicy';
 
 export enum ReaderBlockKind {
   HEADING,
@@ -199,9 +199,14 @@ function preferredImageSource(tag: string): string {
   return candidate.startsWith('https://') ? candidate : '';
 }
 
+function isFormulaImage(tag: string): boolean {
+  const marker = attributeValue(tag, 'eeimg');
+  return marker === '1' || marker === '2';
+}
+
 function formulaSource(tag: string): string {
   const candidate = decodeHtml(attributeValue(tag, 'src')).trim();
-  return isTrustedFormulaUrl(candidate) ? candidate : '';
+  return formulaRenderUrl(candidate);
 }
 
 function videoAnchor(fragment: string): string | undefined {
@@ -536,7 +541,7 @@ function inlineRuns(content: string, blockId: string,
         const parsed = inlineTagName(tag);
         if (!parsed.closing && parsed.name === 'img') {
           // 知乎允许 display 公式与文字出现在同一个段落中（issue #47）。
-          if (attributeValue(tag, 'eeimg') === '1' || attributeValue(tag, 'eeimg') === '2') {
+          if (isFormulaImage(tag)) {
             pushFormula(tag);
           } else {
             emitImageReplacement(tag);
@@ -727,19 +732,11 @@ export function parseZhihuHtml(html: string): Array<ReaderBlock> {
         return;
       }
       const imageTags = visibleContent.match(IMAGE_PATTERN);
-      const singleImage = imageTags !== null && imageTags.length === 1 &&
-        visibleContent.replace(IMAGE_PATTERN, '').trim().length === 0;
-      if (singleImage && attributeValue(imageTags[0], 'eeimg') === '2') {
-        blocks.push({
-          id: blockId,
-          kind: ReaderBlockKind.FORMULA,
-          text: decodeHtml(attributeValue(imageTags[0], 'alt')),
-          sourceUrl: formulaSource(imageTags[0]),
-          inlineRuns: []
-        });
-        return;
-      }
-      if (imageTags !== null && /^<figure\b/i.test(normalized)) {
+      const imagesOnly = imageTags !== null && visibleContent.replace(IMAGE_PATTERN, '').trim().length === 0;
+      // 普通 figure 保留整幅图和图注，只有纯图片中的公式需要逐张解析。
+      const figure = /^<figure\b/i.test(normalized);
+      const splitFigure = figure && imagesOnly && imageTags.some(isFormulaImage);
+      if (imageTags !== null && figure && !splitFigure) {
         const sourceUrl = preferredImageSource(imageTags[0]);
         if (sourceUrl.length > 0) {
           const alt = decodeHtml(attributeValue(imageTags[0], 'alt')).trim();
@@ -756,17 +753,18 @@ export function parseZhihuHtml(html: string): Array<ReaderBlock> {
         }
         return;
       }
-      // 没有 figure 包裹的裸图片：想法正文的图片直接跟在正文 div 之后（`</div><img><img>…`），
-      // 文章里也有 `<p><img></p>` 形态。片段只剩图片时必须逐张成块，不能按空文本丢弃。
-      if (imageTags !== null && visibleContent.replace(IMAGE_PATTERN, '').trim().length === 0) {
+      // 纯图片段落逐张成块。知乎也会用 eeimg="1" 单独排版矩阵（#133），
+      // 两种公式标记都要走公式加载器，地址不可信时只保留 TeX。
+      if (imageTags !== null && imagesOnly) {
         imageTags.forEach((tag: string, index: number): void => {
-          const sourceUrl = preferredImageSource(tag);
-          if (sourceUrl.length === 0) {
+          const formula = isFormulaImage(tag);
+          const sourceUrl = formula ? formulaSource(tag) : preferredImageSource(tag);
+          if (!formula && sourceUrl.length === 0) {
             return;
           }
           blocks.push({
             id: imageTags.length > 1 ? `${blockId}-img${index}` : blockId,
-            kind: ReaderBlockKind.IMAGE,
+            kind: formula ? ReaderBlockKind.FORMULA : ReaderBlockKind.IMAGE,
             text: decodeHtml(attributeValue(tag, 'alt')).trim(),
             sourceUrl: sourceUrl,
             inlineRuns: []

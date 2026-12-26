@@ -1,5 +1,5 @@
 import { image } from '@kit.ImageKit';
-import { display } from '@kit.ArkUI';
+import { display, UIContext } from '@kit.ArkUI';
 import { LengthMetrics } from '@ohos.arkui.node';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
 import { DoubleTapDetector } from './DoubleTapDetector';
@@ -20,6 +20,8 @@ import {
   formulaDisplaySize,
   FormulaDisplaySize,
   loadFormulaPixelMap,
+  prefetchFormulaPixelMap,
+  preparedFormulaPixelMap,
   ReaderBlock,
   ReaderBlockKind,
   ReaderImageBlock,
@@ -42,6 +44,27 @@ import {
 import { linkCardMetaLine } from './LinkCardMetaText';
 import { readerBlockLeadingSpace } from './ReaderBlockLayout';
 import { readerCaptionLineHeightFp } from './ReaderViewportLayout';
+
+async function formulaCookieHeader(): Promise<string> {
+  const context = getAbilityContext();
+  if (context === undefined) {
+    return '';
+  }
+  const repository = getAppSessionOwner(context).getRepository();
+  const sessionCookies = repository.getCookies();
+  if (sessionCookies.length > 0) {
+    return toCookieHeader(sessionCookies, Date.now());
+  }
+  return getGuestDeviceCookieManager(context).getCookieHeader();
+}
+
+export async function preloadReaderFormula(url: string, context: UIContext): Promise<void> {
+  const size = readerBodyFontSize(AppStorage.get<number>('contentFontSize') ?? 100,
+    AppStorage.get<string>('contentTypographyPreset') ?? 'comfortable');
+  const density = formulaDecodeDensity(context.px2vp(context.fp2px(size)));
+  await prefetchFormulaPixelMap(url, formulaCookieHeader,
+    AppStorage.get<string>('formulaForegroundColor') ?? '#111111', density);
+}
 
 /** 公式解码采样密度（px/ex）：字号 × 0.5em/ex × 屏幕密度——让栅格与显示物理像素
  * 1:1，规避"固定 15px/ex 采样在显示端被放大"造成的模糊（issue #51）。 */
@@ -269,9 +292,10 @@ export struct ContentInlineFormula {
   private async loadFormula(run: ReaderInlineRun, generation: number): Promise<void> {
     let pixelMap: image.PixelMap | undefined = undefined;
     try {
-      const result = await loadFormulaPixelMap(run.sourceUrl, await this.formulaCookieHeader(),
-        this.formulaColor, formulaDecodeDensity(this.formulaFontSizeVp()),
-        this.getUIContext().vp2px(this.formulaAvailableWidth));
+      const density = formulaDecodeDensity(this.formulaFontSizeVp());
+      const result = preparedFormulaPixelMap(run.sourceUrl, this.formulaColor, density) ??
+        await loadFormulaPixelMap(run.sourceUrl, await formulaCookieHeader(), this.formulaColor, density,
+          this.getUIContext().vp2px(this.formulaAvailableWidth));
       pixelMap = result.pixelMap;
       if (!this.active || this.loadGeneration !== generation) {
         await pixelMap.release();
@@ -292,19 +316,6 @@ export struct ContentInlineFormula {
         this.failFormula(run.id);
       }
     }
-  }
-
-  private async formulaCookieHeader(): Promise<string> {
-    const context = getAbilityContext();
-    if (context === undefined) {
-      return '';
-    }
-    const repository = getAppSessionOwner(context).getRepository();
-    const sessionCookies = repository.getCookies();
-    if (sessionCookies.length > 0) {
-      return toCookieHeader(sessionCookies, Date.now());
-    }
-    return getGuestDeviceCookieManager(context).getCookieHeader();
   }
 
   private failFormula(id: string): void {
@@ -406,9 +417,10 @@ export struct ContentBlockFormula {
   private async loadFormula(generation: number): Promise<void> {
     let pixelMap: image.PixelMap | undefined = undefined;
     try {
-      const result = await loadFormulaPixelMap(this.item.sourceUrl, await this.formulaCookieHeader(),
-        this.formulaColor, formulaDecodeDensity(this.formulaFontSizeVp()),
-        this.getUIContext().vp2px(this.formulaAvailableWidth));
+      const density = formulaDecodeDensity(this.formulaFontSizeVp());
+      const result = preparedFormulaPixelMap(this.item.sourceUrl, this.formulaColor, density) ??
+        await loadFormulaPixelMap(this.item.sourceUrl, await formulaCookieHeader(), this.formulaColor, density,
+          this.getUIContext().vp2px(this.formulaAvailableWidth));
       pixelMap = result.pixelMap;
       if (!this.active || this.loadGeneration !== generation) {
         await pixelMap.release();
@@ -428,19 +440,6 @@ export struct ContentBlockFormula {
         this.failed = true;
       }
     }
-  }
-
-  private async formulaCookieHeader(): Promise<string> {
-    const context = getAbilityContext();
-    if (context === undefined) {
-      return '';
-    }
-    const repository = getAppSessionOwner(context).getRepository();
-    const sessionCookies = repository.getCookies();
-    if (sessionCookies.length > 0) {
-      return toCookieHeader(sessionCookies, Date.now());
-    }
-    return getGuestDeviceCookieManager(context).getCookieHeader();
   }
 
   private releasePixelMap(): void {

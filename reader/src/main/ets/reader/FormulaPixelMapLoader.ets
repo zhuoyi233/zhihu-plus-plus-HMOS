@@ -18,8 +18,14 @@ import { isTrustedFormulaUrl } from './FormulaSourcePolicy';
 import { formulaSvgTextRuns, FormulaSvgTextRun } from './FormulaSvgText';
 
 export const FORMULA_MAX_SVG_BYTES = 1024 * 1024;
-const MAX_CACHE_ENTRIES = 64;
+// 密集行内公式多数很小，双向窗口内可保留更多条目，总字节上限不变。
+const MAX_CACHE_ENTRIES = 256;
 const MAX_CACHE_BYTES = 4 * 1024 * 1024;
+const MAX_PREPARED_BYTES = 24 * 1024 * 1024;
+// 高密度屏上约 1000 × 320 px 的三行推导已超过 1 MiB。
+const MAX_SINGLE_PREPARED_BYTES = 2 * 1024 * 1024;
+// 单字符和短符号在长文中频繁重复。即使 256 项全是小图，这部分也不会超过 8 MiB。
+const SMALL_FORMULA_BYTES = 32 * 1024;
 const CONNECT_TIMEOUT_MS = 10000;
 const READ_TIMEOUT_MS = 15000;
 // 知乎 equation 端点会按请求指纹做风控：无 UA 或纯游客请求可能被 302 重定向到
@@ -157,10 +163,79 @@ async function cachedSvg(url: string, cookieHeader?: string): Promise<ArrayBuffe
   }
 }
 
+interface PreparedFormula {
+  result: FormulaPixelMapResult;
+  bytes: number;
+}
+
+const preparedFormulas: Map<string, PreparedFormula> = new Map();
+let preparedBytes: number = 0;
+
+function preparedKey(url: string, color: string, density: number): string {
+  return `${color}:${density}:${url}`;
+}
+
+function evictPreparedFormula(): boolean {
+  // 达到条数上限时按 LRU 淘汰。仅字节数超限时，优先回收最久没用过的大图。
+  const byCount = preparedFormulas.size >= MAX_CACHE_ENTRIES;
+  for (const key of preparedFormulas.keys()) {
+    const entry = preparedFormulas.get(key);
+    if (entry === undefined || (!byCount && entry.bytes <= SMALL_FORMULA_BYTES)) { continue; }
+    preparedFormulas.delete(key);
+    preparedBytes -= entry.bytes;
+    entry.result.pixelMap.release();
+    return true;
+  }
+  return false;
+}
+
+/** 组件在首帧同步取副本，独立释放。只复制小图，不在滚动期间同步解码 SVG。 */
+export function preparedFormulaPixelMap(url: string, color: string, density: number): FormulaPixelMapResult | undefined {
+  const key = preparedKey(url, color, density);
+  const entry = preparedFormulas.get(key);
+  if (entry === undefined) { return undefined; }
+  try {
+    const copy = entry.result.pixelMap.cloneSync();
+    preparedFormulas.delete(key);
+    preparedFormulas.set(key, entry);
+    return { pixelMap: copy, exSize: entry.result.exSize, pixelsPerEx: entry.result.pixelsPerEx };
+  } catch (_) {
+    return undefined;
+  }
+}
+
+/** 只预解码不依赖可用宽度的 SVG；纯文字方框需要等实际布局。 */
+export async function prefetchFormulaPixelMap(url: string, cookieHeader: () => Promise<string>,
+  color: string, density: number): Promise<void> {
+  const key = preparedKey(url, color, density);
+  if (preparedFormulas.has(key) || !isTrustedFormulaUrl(url) ||
+    boxedFormulaText(parseAbsoluteUrl(url)?.params.get('tex') ?? '') !== undefined) { return; }
+  const generation = cacheGeneration;
+  const cookie = svgBytesCache.has(url) ? undefined : await cookieHeader();
+  if (generation !== cacheGeneration || preparedFormulas.has(key)) { return; }
+  const result = await loadFormulaPixelMap(url, cookie, color, density);
+  const bytes = result.pixelMap.getPixelBytesNumber();
+  if (generation !== cacheGeneration || preparedFormulas.has(key) || bytes <= 0 || bytes > MAX_SINGLE_PREPARED_BYTES) {
+    result.pixelMap.release();
+    return;
+  }
+  while (preparedBytes + bytes > MAX_PREPARED_BYTES || preparedFormulas.size >= MAX_CACHE_ENTRIES) {
+    if (!evictPreparedFormula()) {
+      result.pixelMap.release();
+      return;
+    }
+  }
+  preparedFormulas.set(key, { result: result, bytes: bytes });
+  preparedBytes += bytes;
+}
+
 export function clearFormulaByteCache(): void {
   cacheGeneration += 1;
   svgBytesCache.clear();
   cachedByteCount = 0;
+  preparedFormulas.forEach((entry: PreparedFormula): void => { entry.result.pixelMap.release(); });
+  preparedFormulas.clear();
+  preparedBytes = 0;
 }
 
 /** ImageKit 的 SVG 解码不绘制 text，使用带系统字体回退的原生段落补绘中文。 */

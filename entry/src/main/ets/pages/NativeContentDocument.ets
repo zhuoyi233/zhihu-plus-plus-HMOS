@@ -20,12 +20,17 @@ import {
   LinkCardMeta,
   LinkCardMetaRepository,
   SegmentInfoParagraph,
+  PreloadOptimizationMode,
   ScrollFeelPreset,
   decodeScrollFeelPreset
 } from 'data';
 import {
   clearFormulaByteCache,
   isTrustedReaderImageUrl,
+  previewImageSize,
+  readerImageBackdrop,
+  ReaderImageInk,
+  ReaderImageProbe,
   parseZhihuHtml,
   ReaderBlock,
   ReaderBlockDataSource,
@@ -47,7 +52,8 @@ import {
   readerPositionFraction,
   readerPositionTargetY
 } from './ReaderPositionAnchor';
-import { LinkCardMetaLoader, ReaderBlockView } from './ReaderBlockView';
+import { READER_CACHED_ROWS, ReaderFormulaWindow } from './ReaderBlockLayout';
+import { LinkCardMetaLoader, preloadReaderFormula, ReaderBlockView } from './ReaderBlockView';
 import { DoubleTapDetector } from './DoubleTapDetector';
 import { destinationScrollRegistry } from './DestinationScrollRegistry';
 
@@ -104,7 +110,9 @@ function previewImageExtension(value: string): string {
 
 @Component
 export struct ContentImagePreview {
-  @Prop url: string = '';
+  @Prop @Watch('resetImage') url: string = '';
+  @State private ink: ReaderImageInk = ReaderImageInk.NONE;
+  private probe: ReaderImageProbe = new ReaderImageProbe();
   onClose: () => void = () => {};
   @State private previewScale: number = 1;
   @State private previewOffsetX: number = 0;
@@ -114,13 +122,20 @@ export struct ContentImagePreview {
   private statusTimerId: number = -1;
   private pinchStartScale: number = 1;
   /** 源图宽高比与容器尺寸：用于计算放大后允许的平移范围。 */
-  private imageRatio: number = 0;
-  private containerWidth: number = 0;
-  private containerHeight: number = 0;
+  @State private imageRatio: number = 0;
+  @State private containerWidth: number = 0;
+  @State private containerHeight: number = 0;
   private panStartX: number = 0;
   private panStartY: number = 0;
 
+  private resetImage(): void {
+    this.probe.reset();
+    this.ink = ReaderImageInk.NONE;
+    this.imageRatio = 0;
+  }
+
   aboutToDisappear(): void {
+    this.probe.reset();
     if (this.statusTimerId >= 0) {
       clearTimeout(this.statusTimerId);
       this.statusTimerId = -1;
@@ -129,6 +144,16 @@ export struct ContentImagePreview {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
+      // 只给实际画面铺底，保留四周的深色遮罩与全屏手势区域。
+      if (this.imageRatio > 0 && this.ink === ReaderImageInk.DARK) {
+        Rect()
+          .width(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).width)
+          .height(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).height)
+          .fill(readerImageBackdrop(this.ink, true))
+          .scale({ x: this.previewScale, y: this.previewScale, z: 1 })
+          .translate({ x: this.previewOffsetX, y: this.previewOffsetY })
+          .hitTestBehavior(HitTestMode.None)
+      }
       Image(this.url)
         .id('content_image_preview')
         .width('100%')
@@ -137,6 +162,10 @@ export struct ContentImagePreview {
         .onComplete((event) => {
           if (event !== undefined && event.width > 0 && event.height > 0) {
             this.imageRatio = event.width / event.height;
+            if (event.loadingStatus === 1) {
+              this.probe.inspect(this.getUIContext(), 'content_image_preview', this.url, this.imageRatio,
+                (ink: ReaderImageInk): void => { this.ink = ink; });
+            }
           }
         })
         .scale({ x: this.previewScale, y: this.previewScale, z: 1 })
@@ -206,20 +235,12 @@ export struct ContentImagePreview {
 
   /** 放大后单指平移的最大位移：超出适配尺寸的部分才允许拖动（对齐 telephoto 平移边界）。 */
   private maxPreviewOffsetX(): number {
-    if (this.containerWidth <= 0 || this.containerHeight <= 0 || this.imageRatio <= 0) {
-      return 0;
-    }
-    const ratio = this.containerWidth / this.containerHeight;
-    const baseWidth = this.imageRatio > ratio ? this.containerWidth : this.containerHeight * this.imageRatio;
+    const baseWidth = previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).width;
     return Math.max(0, (baseWidth * this.previewScale - this.containerWidth) / 2);
   }
 
   private maxPreviewOffsetY(): number {
-    if (this.containerWidth <= 0 || this.containerHeight <= 0 || this.imageRatio <= 0) {
-      return 0;
-    }
-    const ratio = this.containerWidth / this.containerHeight;
-    const baseHeight = this.imageRatio > ratio ? this.containerWidth / this.imageRatio : this.containerHeight;
+    const baseHeight = previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).height;
     return Math.max(0, (baseHeight * this.previewScale - this.containerHeight) / 2);
   }
 
@@ -560,6 +581,11 @@ export struct NativeContentDocument {
   @StorageProp('pageTurnPercent') private pageTurnPercent: number = 90;
   @StorageProp('showPageTurnGuide') private showPageTurnGuide: boolean = false;
   @StorageProp('showContentEndMarker') private showContentEndMarker: boolean = false;
+  @StorageProp('preloadOptimization') @Watch('updateCachedRows')
+  private preloadOptimization: string = PreloadOptimizationMode.ON;
+  @State private cachedRows: number = READER_CACHED_ROWS;
+  private readonly formulaWindow: ReaderFormulaWindow = new ReaderFormulaWindow(
+    (url: string): Promise<void> => preloadReaderFormula(url, this.getUIContext()));
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
   /**
    * 主题切换 tick（EntryAbility 系统深浅色联动 / 设置页切换主题时递增）：
@@ -797,7 +823,17 @@ export struct NativeContentDocument {
     const hasImage = blocks.some((block: ReaderBlock): boolean => block.kind === ReaderBlockKind.IMAGE);
     this.collapsibleActive = this.collapsible && (plainLength >= 100 || hasImage);
     this.prepareReaderPosition();
+    this.updateCachedRows();
     this.onDocumentPrepared?.();
+  }
+
+  private updateCachedRows(): void {
+    if (this.collapsibleActive) { return; }
+    // WaterFlow 第 0 行是文章头部，正文从第 1 行开始。
+    const active = this.positionOwnerKey.length === 0 || this.positionIsActive();
+    this.cachedRows = this.formulaWindow.update(active && this.preloadOptimization === PreloadOptimizationMode.ON,
+      this.positionFirstIndex - 1, this.positionLastIndex - 1,
+      this.blocks.length, (index: number): ReaderBlock => this.blocks[index]);
   }
 
   private prepareReaderPosition(): void {
@@ -951,6 +987,7 @@ export struct NativeContentDocument {
     const active = this.positionIsActive();
     const wasActive = this.positionWasActive;
     this.positionWasActive = active;
+    if (this.positionMounted && active !== wasActive) { this.updateCachedRows(); }
     if (active) { this.positionEverActive = true; }
     if (active && !wasActive && this.positionMounted && this.answerDocumentKey.length > 0 &&
       this.linkCardMetaLoader === undefined) {
@@ -1084,6 +1121,7 @@ export struct NativeContentDocument {
     destinationScrollRegistry.unregister(this.scrollBindingKey, this.scroller);
     if (this.positionWasActive) { this.persistReaderPosition(true); }
     this.positionMounted = false;
+    this.formulaWindow.reset();
     this.positionWasActive = false;
     this.detachFlowSourceListener();
     if (this.focusRequestTimer >= 0) { clearTimeout(this.focusRequestTimer); }
@@ -1230,7 +1268,7 @@ export struct NativeContentDocument {
         .contentEndOffset(this.bottomInsetVp)
         // 起始内缩随正文滚动（同 contentEndOffset 思路）：视口可延伸到悬浮顶栏之下，
         // 未滚动时正文仍从顶栏下方开始，滚动后正文从玻璃顶栏背后穿过。
-        .cachedCount(6)
+        .cachedCount(this.cachedRows)
         .edgeEffect(this.disableEdgeSpring ? EdgeEffect.None : EdgeEffect.Spring)
         // 滚动手感：摩擦系数决定松手后的滑行距离，onScrollFrameBegin 只换算手指拖动阶段的位移，
         // 惯性帧原样放行（档位含义见 ReadingTweaks）。
@@ -1255,6 +1293,7 @@ export struct NativeContentDocument {
         .onScrollIndex((start: number, end: number): void => {
           this.positionFirstIndex = start;
           this.positionLastIndex = end;
+          this.updateCachedRows();
           this.schedulePositionSave();
         })
         .onScrollStop((): void => {

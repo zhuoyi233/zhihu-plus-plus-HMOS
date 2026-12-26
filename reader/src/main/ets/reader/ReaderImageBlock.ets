@@ -1,6 +1,7 @@
 import { display } from '@kit.ArkUI';
 import { ReaderBlock, ReaderBlockKind } from './ReaderDocument';
 import { ImageDisplaySize, computeImageDisplaySize } from './ReaderImageSizing';
+import { readerImageBackdrop, ReaderImageInk, ReaderImageProbe } from './ReaderImageBackdrop';
 
 /** 加载完成前的占位比例，解码后使用源图比例。 */
 const IMAGE_PLACEHOLDER_ASPECT_RATIO = 4 / 3;
@@ -41,6 +42,11 @@ export struct ReaderImageBlock {
   @Prop captionSpacing: number = 8;
   @Prop captionFontSize: number = 14;
   @Prop captionLineHeight: number = 20;
+  // 复用阅读器已解析的黑白前景色，跟随系统与应用内的深浅色切换。
+  @StorageProp('formulaForegroundColor') private readerForeground: string = '#111111';
+  @State private ink: ReaderImageInk = ReaderImageInk.NONE;
+  private probe: ReaderImageProbe = new ReaderImageProbe();
+  private decoded: boolean = false;
   @State private failed: boolean = false;
   @State private retryRevision: number = 0;
   @State private imageAspectRatio: number = IMAGE_PLACEHOLDER_ASPECT_RATIO;
@@ -82,24 +88,52 @@ export struct ReaderImageBlock {
     this.displayWidthVp = width;
   }
 
+  aboutToDisappear(): void {
+    this.probe.reset();
+  }
+
+  private imageId(): string {
+    // 连续阅读中的多个回答可能共用 block 编号。
+    return 'reader_image_' + this.item.id + '_' + this.getUniqueId();
+  }
+
+  private inspectImage(): void {
+    if (this.decoded) {
+      this.probe.inspect(this.getUIContext(), this.imageId(), this.imageSource(), this.imageAspectRatio,
+        (ink: ReaderImageInk): void => { this.ink = ink; });
+    }
+  }
+
   build() {
     Column({ space: this.captionSpacing }) {
       Image(this.imageSource())
-        .id(`reader_image_${this.item.id}`)
+        .id(this.imageId())
         // 加载后按"原大小 + 占比钳制"定宽（30%~80%/100% 屏占比，见 ReaderImageSizing），
         // 高度经 aspectRatio 按源图比例自适应，不再固定为内容宽 80%。
         .width(this.displayWidthVp > 0 ? this.displayWidthVp : '80%')
         .aspectRatio(this.imageAspectRatio)
         .objectFit(ImageFit.Contain)
+        .backgroundColor(readerImageBackdrop(this.ink, parseInt(this.readerForeground.slice(1, 3), 16) >= 128))
+        .onVisibleAreaChange([0], (visible: boolean): void => {
+          // 预加载的列表项可能在解码结束时尚未挂载。
+          if (visible) { this.inspectImage(); }
+        })
         .onComplete((event) => {
           this.failed = false;
           if (event !== undefined && event.width > 0 && event.height > 0) {
             this.imageAspectRatio = event.width / event.height;
             this.naturalPixelSize = { width: event.width, height: event.height };
             this.applyDisplaySize();
+            if (event.loadingStatus === 1) {
+              this.decoded = true;
+              this.inspectImage();
+            }
           }
         })
         .onError(() => {
+          this.probe.reset();
+          this.decoded = false;
+          this.ink = ReaderImageInk.NONE;
           this.failed = true;
         })
         .focusable(true)
