@@ -128,10 +128,31 @@ import { ReadHistoryContentKind, ReadHistoryOpenTarget } from './ReadHistoryStat
 import { ProductionImageAttachmentUploaderFactory } from '../platform/SystemImageUploadPlatform';
 import { configureReadingRuntime } from './ReadingPlayerRuntime';
 
+// 保持帧序列引用稳定，首页挂载或窗口尺寸变化时不重新加载动画。
+const LAUNCH_FRAMES: ImageFrameInfo[] = [
+  { src: $r('app.media.launch_frame_01') }, { src: $r('app.media.launch_frame_02') },
+  { src: $r('app.media.launch_frame_03') }, { src: $r('app.media.launch_frame_04') },
+  { src: $r('app.media.launch_frame_05') }, { src: $r('app.media.launch_frame_06') },
+  { src: $r('app.media.launch_frame_07') }, { src: $r('app.media.launch_frame_08') },
+  { src: $r('app.media.launch_frame_09') }, { src: $r('app.media.launch_frame_10') },
+  { src: $r('app.media.launch_frame_11') }, { src: $r('app.media.launch_frame_12') },
+  { src: $r('app.media.launch_frame_13') }, { src: $r('app.media.launch_frame_14') },
+  { src: $r('app.media.launch_frame_15') }, { src: $r('app.media.launch_frame_16') },
+  { src: $r('app.media.launch_frame_17') }, { src: $r('app.media.launch_frame_18') },
+  { src: $r('app.media.launch_frame_19') }, { src: $r('app.media.launch_frame_20') },
+  { src: $r('app.media.launch_frame_21') }, { src: $r('app.media.launch_frame_22') },
+  { src: $r('app.media.launch_frame_23') }, { src: $r('app.media.launch_frame_24') },
+  { src: $r('app.media.launch_frame_25') }, { src: $r('app.media.launch_frame_26') },
+  { src: $r('app.media.launch_frame_27') }, { src: $r('app.media.launch_frame_28') }
+];
+
 @Entry
 @Component
 struct Index {
   @State private compositionReady: boolean = false;
+  @State private launchVisible: boolean = true;
+  @State private launchSide: number = 0;
+  private launchTimeout: number = -1;
   @State private compositionPreparing: boolean = false;
   @State private session?: SessionRepository = undefined;
   @State private openedContentStore?: OpenedContentStore = undefined;
@@ -313,6 +334,18 @@ struct Index {
     });
   }
 
+  private dismissLaunch(): void {
+    if (this.launchTimeout !== -1) {
+      clearTimeout(this.launchTimeout);
+      this.launchTimeout = -1;
+    }
+    this.launchVisible = false;
+  }
+
+  onPageHide(): void {
+    this.dismissLaunch();
+  }
+
   build() {
     Stack() {
       if (this.compositionReady) {
@@ -394,8 +427,36 @@ struct Index {
             onBack: () => void): void =>
             this.continuousAnswerContent(questionId, answerId, sort, navigate, onBack)
         });
-      } else {
+      } else if (!this.launchVisible) {
         Text('正在恢复登录状态');
+      }
+      if (this.launchVisible) {
+        Stack() {
+          if (this.launchSide > 0) {
+            ImageAnimator()
+              .images(LAUNCH_FRAMES)
+              .width(this.launchSide)
+              .height(this.launchSide)
+              .iterations(1)
+              .duration(700)
+              .fillMode(FillMode.Forwards)
+              .state(AnimationStatus.Running)
+              .onFinish(() => this.dismissLaunch())
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.start_window_background'))
+        .onSizeChange((_previous: SizeOptions, current: SizeOptions) => {
+          this.launchSide = Math.min(320, Math.min(Number(current.width), Number(current.height)) * 0.6);
+        })
+        .onClick(() => this.dismissLaunch())
+        .onAppear(() => {
+          // 异常情况下仍放行首页，不依赖图片加载成功。
+          this.launchTimeout = setTimeout(() => this.dismissLaunch(), 1000);
+        })
+        .transition(TransitionEffect.asymmetric(TransitionEffect.IDENTITY,
+          TransitionEffect.OPACITY.animation({ duration: 150 })))
       }
     }
     .width('100%')
