@@ -3532,15 +3532,13 @@ struct ContentDetailPage {
     this.ensureAnswerDragCandidate();
   }
 
-  /** 当前拖动方向是否因已到回答序列边界而被拒绝（无上一答/下一答）。 */
+  /** 仅在导航器确认首末答后反馈边界，列表尚未就绪时保持静默。 */
   private answerBoundaryDirection(delta: number): number {
-    if (delta < 0) {
-      return !this.navigatorHasNext() && (this.answerSwitchMode === 'horizontal' || this.contentAtBottom)
-        ? -1 : 0;
+    if (delta < 0 && (this.answerSwitchMode === 'horizontal' || this.contentAtBottom)) {
+      return this.answerNavigator?.isLastAnswer() ? -1 : 0;
     }
-    if (delta > 0) {
-      return !this.navigatorHasPrevious() && (this.answerSwitchMode === 'horizontal' || this.contentAtTop)
-        ? 1 : 0;
+    if (delta > 0 && (this.answerSwitchMode === 'horizontal' || this.contentAtTop)) {
+      return this.answerNavigator?.isFirstAnswer() ? 1 : 0;
     }
     return 0;
   }
@@ -3594,7 +3592,8 @@ struct ContentDetailPage {
     if (this.boundaryDirection !== 0 || this.boundaryRawDrag !== 0 || this.answerBoundaryOffset !== 0) {
       const direction = this.boundaryDirection !== 0
         ? this.boundaryDirection : (this.answerBoundaryOffset < 0 ? -1 : 1);
-      const showHint = Math.abs(this.boundaryRawDrag) >= ANSWER_BOUNDARY_HINT_THRESHOLD;
+      const showHint = Math.abs(this.boundaryRawDrag) >= ANSWER_BOUNDARY_HINT_THRESHOLD &&
+        this.answerBoundaryDirection(direction) === direction;
       this.resetAnswerBoundaryDrag(true);
       if (showHint) { this.showAnswerBoundaryHint(direction); }
       return;
