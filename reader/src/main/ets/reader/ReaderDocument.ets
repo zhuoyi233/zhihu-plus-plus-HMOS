@@ -1,5 +1,5 @@
 import { parseAbsoluteUrl } from 'core';
-import { isTrustedFormulaUrl } from './FormulaSourcePolicy';
+import { formulaRenderUrl } from './FormulaSourcePolicy';
 
 export enum ReaderBlockKind {
   HEADING,
@@ -206,7 +206,7 @@ function isFormulaImage(tag: string): boolean {
 
 function formulaSource(tag: string): string {
   const candidate = decodeHtml(attributeValue(tag, 'src')).trim();
-  return isTrustedFormulaUrl(candidate) ? candidate : '';
+  return formulaRenderUrl(candidate);
 }
 
 function videoAnchor(fragment: string): string | undefined {

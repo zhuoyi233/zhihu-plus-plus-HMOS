@@ -8,6 +8,7 @@ import {
   boxedFormulaTextLayout,
   formulaDecodePixelsPerEx,
   formulaDisplaySize,
+  formulaRenderUrl,
   formulaSvgExSize,
   formulaSvgTextRuns,
   isMathJaxErrorSvg,
@@ -142,6 +143,36 @@ export default function readerDocumentTest(): void {
       const untrusted = parseZhihuHtml('<p>积分<img eeimg="2" ' +
         'src="https://example.com/x.svg" alt="x"/></p>');
       expect(untrusted[0].inlineRuns.length).assertEqual(0);
+    });
+
+    it('removesTrailingEquationBreakWithoutChangingFallbackText', 0, () => {
+      // 回答 2116132233203421638：末尾带 \\ 的拉普拉斯变换宽 75ex，去掉后为 27.072ex。
+      const tex = '(\\mathcal{L}f)(s) = \\int_0^\\infty e^{-su} f(u)\\,du';
+      const url = 'https://www.zhihu.com/equation?tex=';
+      const source = url + encodeURIComponent(tex).replace(/%20/g, '+') + '%5C%5C';
+      const blocks = parseZhihuHtml('<p><img eeimg="1" src="' + source + '" alt="' + tex + '\\\\"/></p>');
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[0].sourceUrl).assertEqual(url + encodeURIComponent(tex));
+      expect(blocks[0].text).assertEqual(tex + '\\\\');
+    });
+
+    it('keepsInternalRowsAndOtherEquationParameters', 0, () => {
+      const tex = '\\begin{aligned}a&=b+c\\\\&=d\\end{aligned}';
+      const url = 'https://www.zhihu.com/equation?mode=display&tex=' + encodeURIComponent(tex);
+      const suffix = '&size=2#formula';
+      expect(formulaRenderUrl(url + '%5c%5c+%5C%5C%0A' + suffix)).assertEqual(url + suffix);
+      const matrix = '\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}';
+      const original = 'https://www.zhihu.com/equation?tex=' + encodeURIComponent(matrix);
+      expect(formulaRenderUrl(original)).assertEqual(original);
+    });
+
+    it('leavesRegularFormulasAndUnrelatedUrlFieldsAlone', 0, () => {
+      const url = 'https://www.zhihu.com/equation?tex=';
+      const original = url + 'a+%2B+b&extra=%5C%5C';
+      expect(formulaRenderUrl(original)).assertEqual(original);
+      expect(formulaRenderUrl(url + 'x%5C')).assertEqual(url + 'x%5C');
+      expect(formulaRenderUrl(url + '%5C%5C')).assertEqual(url + '%5C%5C');
+      expect(formulaRenderUrl('https://example.com/equation?tex=x%5C%5C')).assertEqual('');
     });
 
     it('sizesFormulasByFontAndIntrinsicSizeWithoutStretchingToLineWidth', 0, () => {
