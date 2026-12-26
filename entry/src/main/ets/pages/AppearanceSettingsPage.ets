@@ -158,6 +158,7 @@ export struct AppearanceSettingsPage {
   @StorageProp('gripFollowActions') private gripFollowActions: boolean = false;
   /** 回答页底部的热评预览卡片开关。 */
   @StorageProp('showHotComments') private showHotComments: boolean = true;
+  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = false;
   @StorageProp('questionInTitleBar') private questionInTitleBar: boolean = false;
   @StorageProp('scrollFeelPreset') private scrollFeelPreset: string = ScrollFeelPreset.SMOOTH;
   @StorageProp('homeSearchBarStyle') private homeSearchBarStyle: string = HomeSearchBarStyle.OUTLINED;
@@ -420,6 +421,10 @@ export struct AppearanceSettingsPage {
               scrollFeelSelectLabel(this.scrollFeelPreset), scrollFeelSelectOptions(),
               scrollFeelSelectIndex(this.scrollFeelPreset), 'appearance_scroll_feel',
               (index: number): void => this.updateExperienceString('scrollFeelPreset', scrollFeelPresetFromIndex(index)))
+            Divider().color($r('app.color.divider_color'))
+            this.switchSetting('半屏显示正文评论', '点击评论或双击打开评论时，从底部弹出面板，保留正文位置',
+              this.commentSheetEnabled, 'appearance_comment_sheet',
+              (value: boolean): void => this.updateExperienceBoolean('commentSheetEnabled', value))
             Divider().color($r('app.color.divider_color'))
             this.selectSetting('双击正文动作', '详情页双击正文时执行，默认询问；可用动作取决于页面',
               answerDoubleTapActionLabel(this.answerDoubleTapAction), this.answerDoubleTapSelectOptions(),
@@ -1311,6 +1316,7 @@ export struct AppearanceSettingsPage {
       showSearchHistory: this.showSearchHistory,
       gripFollowActions: this.gripFollowActions,
       showHotComments: this.showHotComments,
+      commentSheetEnabled: this.commentSheetEnabled,
       questionInTitleBar: this.questionInTitleBar,
       scrollFeelPreset: decodeScrollFeelPreset(this.scrollFeelPreset),
       homeSearchBarStyle: decodeHomeSearchBarStyle(this.homeSearchBarStyle),
@@ -1339,6 +1345,7 @@ export struct AppearanceSettingsPage {
     else if (key === 'showSearchHistory') next.showSearchHistory = value;
     else if (key === 'gripFollowActions') next.gripFollowActions = value;
     else if (key === 'showHotComments') next.showHotComments = value;
+    else if (key === 'commentSheetEnabled') next.commentSheetEnabled = value;
     else if (key === 'questionInTitleBar') next.questionInTitleBar = value;
     this.persistExperience(next);
   }
@@ -1388,6 +1395,7 @@ export struct AppearanceSettingsPage {
     AppStorage.setOrCreate('showSearchHistory', value.showSearchHistory);
     AppStorage.setOrCreate('gripFollowActions', value.gripFollowActions);
     AppStorage.setOrCreate('showHotComments', value.showHotComments);
+    AppStorage.setOrCreate('commentSheetEnabled', value.commentSheetEnabled);
     AppStorage.setOrCreate('questionInTitleBar', value.questionInTitleBar);
     AppStorage.setOrCreate('scrollFeelPreset', value.scrollFeelPreset);
     AppStorage.setOrCreate('homeSearchBarStyle', value.homeSearchBarStyle);

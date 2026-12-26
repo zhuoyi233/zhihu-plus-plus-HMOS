@@ -21,6 +21,7 @@ import { peopleTitleText, PeopleTitleState } from './PeopleTitleBar';
 import { PeopleTitleTabs } from './PeopleContentTabs';
 import { PeopleTabsState, peopleTabsInTitleBar } from './PeopleContentTabsState';
 import { CommentTitleState, commentTitleStateId } from './CommentTitleState';
+import { CommentSheetBack } from './CommentLayer';
 import { NOTIFICATION_HUB_REFRESH_TICK_KEY, NOTIFICATION_HUB_UNREAD_TOTAL_KEY,
   NOTIFICATION_HUB_BUSY_KEY, NOTIFICATION_HUB_MARK_READ_TICK_KEY,
   NOTIFICATION_TIMELINE_REFRESH_TICK_KEY, NOTIFICATION_TIMELINE_ENTRY_KEY } from './NotificationTitleState';
@@ -76,6 +77,7 @@ import {
   LatestOperationGuard,
   NotificationEntryDestination,
   AppDestination,
+  CommentDestination,
   PrivateMessageDestination,
   ContinuousAnswerDestination,
   AppDestinationName,
@@ -167,7 +169,7 @@ export struct AppShell {
     onBack: () => void) => void =
     this.emptySearch;
   @BuilderParam commentContent: (destination: AppDestination,
-    navigate: (destination: AppDestination) => void, onBack: () => void) => void =
+    navigate: (destination: AppDestination) => void, onBack: () => void, sheetBack?: CommentSheetBack) => void =
     this.emptyComment;
   @BuilderParam questionContent: (id: string, navigate: (destination: AppDestination) => void, onBack: () => void) => void =
     this.emptyDetailContent;
@@ -281,6 +283,9 @@ export struct AppShell {
   @State private projectLicenseSheetShown: boolean = false;
   @State private openSourceLicensesSheetShown: boolean = false;
   @State private projectHomeHelpShown: boolean = false;
+  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = false;
+  @State private commentSheetTarget?: CommentDestination = undefined;
+  private readonly commentSheetBack: CommentSheetBack = new CommentSheetBack();
   @State private projectHomeLaunchStatus: string = '';
   @State private accountLogoutBusy: boolean = false;
   @State private homeReloadToken: number = 0;
@@ -909,7 +914,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.questionContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -940,7 +945,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.answerContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -974,7 +979,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.articleContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1119,7 +1124,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.pinContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1286,7 +1291,7 @@ export struct AppShell {
           (destination as ContinuousAnswerDestination).questionId,
           (destination as ContinuousAnswerDestination).answerId,
           (destination as ContinuousAnswerDestination).sort,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1549,6 +1554,20 @@ export struct AppShell {
               this.openSourceLicensesSheetShown = false;
             }
           }
+        })
+      Column()
+        .bindSheet(this.commentSheetTarget !== undefined, this.readerCommentSheet(), {
+          preferType: SheetType.BOTTOM,
+          detents: ['68%', SheetSize.LARGE],
+          dragBar: true,
+          showClose: false,
+          backgroundColor: $r('app.color.page_background'),
+          onWillDismiss: (action: DismissSheetAction): void => {
+            if (!this.commentSheetBack.consume?.()) {
+              action.dismiss();
+            }
+          },
+          onDisappear: (): void => { this.commentSheetTarget = undefined; }
         })
       Column()
         .bindSheet(this.projectHomeHelpShown, this.projectHomeHelpSheet(), {
@@ -2841,6 +2860,26 @@ export struct AppShell {
     }
   }
 
+  @Builder
+  private readerCommentSheet() {
+    if (this.commentSheetTarget !== undefined) {
+      this.commentContent(this.commentSheetTarget, (next: AppDestination): void => {
+        this.commentSheetTarget = undefined;
+        this.navigate(next);
+      }, (): void => { this.commentSheetTarget = undefined; }, this.commentSheetBack)
+    }
+  }
+
+  private navigateFromReader(destination: AppDestination): void {
+    // 只接管正文评论；划线评论、通知和外部链接仍走原有导航栈。
+    if (this.commentSheetEnabled && destination.name === AppDestinationName.COMMENT &&
+      destination.segmentId === undefined) {
+      this.commentSheetTarget = destination;
+      return;
+    }
+    this.navigate(destination);
+  }
+
   private navigate(destination: AppDestination): void {
     const topLevelTab = topLevelTabForDestination(destination);
     if (topLevelTab !== undefined) {
@@ -3189,6 +3228,7 @@ export struct AppShell {
     AppStorage.setOrCreate('showSearchHistory', value.showSearchHistory);
     AppStorage.setOrCreate('gripFollowActions', value.gripFollowActions);
     AppStorage.setOrCreate('showHotComments', value.showHotComments);
+    AppStorage.setOrCreate('commentSheetEnabled', value.commentSheetEnabled);
     AppStorage.setOrCreate('questionInTitleBar', value.questionInTitleBar);
     AppStorage.setOrCreate('hotCommentPreviewCount', value.hotCommentPreviewCount);
     AppStorage.setOrCreate('preloadOptimization', value.preloadOptimization);

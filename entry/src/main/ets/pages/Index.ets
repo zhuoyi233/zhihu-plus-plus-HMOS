@@ -91,7 +91,7 @@ import { ContinuousAnswerRepositories } from './ContinuousAnswerRepositories';
 import { TechnicalLabPage } from './TechnicalLabPage';
 import { HomeFeedPage } from './HomeFeedPage';
 import { SearchPage } from './SearchPage';
-import { CommentPage } from './CommentLayer';
+import { CommentPage, CommentSheetBack } from './CommentLayer';
 import { AnswerDetailPage, ArticleDetailPage, QuestionDetailPage } from './ContentDetailPages';
 import { VideoPlaybackPage } from './VideoPlaybackPage';
 import {
@@ -332,8 +332,8 @@ struct Index {
           searchContent: (query: string, navigate: (destination: AppDestination) => void, onBack: () => void): void =>
             this.searchContent(query, navigate, onBack),
           commentContent: (destination: AppDestination,
-            navigate: (destination: AppDestination) => void, onBack: () => void): void =>
-            this.commentContent(destination, navigate, onBack),
+            navigate: (destination: AppDestination) => void, onBack: () => void, sheetBack?: CommentSheetBack): void =>
+            this.commentContent(destination, navigate, onBack, sheetBack),
           questionContent: (id: string, navigate: (destination: AppDestination) => void, onBack: () => void): void =>
             this.questionContent(id, navigate, onBack),
           answerContent: (id: string, navigate: (destination: AppDestination) => void, onBack: () => void): void =>
@@ -484,9 +484,10 @@ struct Index {
 
   @Builder
   commentContent(destination: AppDestination,
-    navigate: (destination: AppDestination) => void, onBack: () => void) {
+    navigate: (destination: AppDestination) => void, onBack: () => void, sheetBack?: CommentSheetBack) {
     if (destination.name === AppDestinationName.COMMENT) {
       CommentPage({
+        sheetBack: sheetBack,
         contentType: destination.contentType,
         contentId: destination.contentId,
         repository: destination.segmentId === undefined ? this.commentRepository

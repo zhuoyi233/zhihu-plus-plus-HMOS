@@ -855,6 +855,18 @@ const SETTINGS_SEARCH_ENTRIES: Array<SettingsSearchEntry> = [
     fallbackAnchorId: ''
   },
   {
+    id: 'appearance_comment_sheet',
+    title: '半屏显示正文评论',
+    path: '外观与阅读体验 · 回答页',
+    keywords: '评论区 半模态 转场 底部 弹出 面板 双击',
+    visibility: SettingsEntryVisibility.ALWAYS,
+    targetKind: SettingsTargetKind.SETTING_ITEM,
+    paneId: SettingsPaneId.APPEARANCE,
+    anchorId: 'appearance_comment_sheet',
+    highlightGroupId: 'appearance_group_answer',
+    fallbackAnchorId: ''
+  },
+  {
     id: 'appearance_answer_double_tap',
     title: '双击正文动作',
     path: '外观与阅读体验 · 回答页',

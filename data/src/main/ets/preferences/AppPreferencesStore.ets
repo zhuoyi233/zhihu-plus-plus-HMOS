@@ -294,6 +294,7 @@ export interface ExperiencePreferences {
   gripFollowActions: boolean;
   /** 回答页底部的热评预览卡片：关闭后不拉取也不展示。 */
   showHotComments: boolean;
+  commentSheetEnabled: boolean;
   /** 问题标题并入顶栏：开启后回答页顶栏常驻问题标题（未滚动两行、滚动后单行），
    *  正文信息头不再重复展示；关闭时保持问题标题在信息头、滚动后才折叠进顶栏。 */
   questionInTitleBar: boolean;
@@ -335,6 +336,7 @@ export function defaultExperiencePreferences(): ExperiencePreferences {
     showSearchHistory: true,
     gripFollowActions: false,
     showHotComments: true,
+    commentSheetEnabled: false,
     questionInTitleBar: false,
     scrollFeelPreset: ScrollFeelPreset.SMOOTH,
     homeSearchBarStyle: HomeSearchBarStyle.OUTLINED,
@@ -377,6 +379,7 @@ export function normalizeExperiencePreferences(value: ExperiencePreferences): Ex
     showSearchHistory: value.showSearchHistory,
     gripFollowActions: value.gripFollowActions === true,
     showHotComments: value.showHotComments !== false,
+    commentSheetEnabled: value.commentSheetEnabled === true,
     questionInTitleBar: value.questionInTitleBar === true,
     scrollFeelPreset: decodeScrollFeelPreset(value.scrollFeelPreset),
     homeSearchBarStyle: decodeHomeSearchBarStyle(value.homeSearchBarStyle),
@@ -1555,6 +1558,7 @@ export class AppPreferencesStore implements BlockingPreferencesGateway, Notifica
         showSearchHistory: await readBoolean('showSearchHistory', defaults.showSearchHistory),
         gripFollowActions: await readBoolean('gripFollowActions', defaults.gripFollowActions),
         showHotComments: await readBoolean('showHotComments', defaults.showHotComments),
+        commentSheetEnabled: await readBoolean('commentSheetEnabled', defaults.commentSheetEnabled),
         questionInTitleBar: await readBoolean('questionInTitleBar', defaults.questionInTitleBar),
         scrollFeelPreset: await readString('scrollFeelPreset', defaults.scrollFeelPreset) as ScrollFeelPreset,
         homeSearchBarStyle: await readString('homeSearchBarStyle', defaults.homeSearchBarStyle) as HomeSearchBarStyle,
@@ -1608,6 +1612,7 @@ export class AppPreferencesStore implements BlockingPreferencesGateway, Notifica
       await store.put('showSearchHistory', value.showSearchHistory);
       await store.put('gripFollowActions', value.gripFollowActions);
       await store.put('showHotComments', value.showHotComments);
+      await store.put('commentSheetEnabled', value.commentSheetEnabled);
       await store.put('questionInTitleBar', value.questionInTitleBar);
       await store.put('scrollFeelPreset', value.scrollFeelPreset);
       await store.put('homeSearchBarStyle', value.homeSearchBarStyle);
