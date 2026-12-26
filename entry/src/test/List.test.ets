@@ -23,6 +23,7 @@ import qrLoginScanPolicyTest from './QrLoginScanPolicy.test';
 import qrDesktopLoginScanFlowTest from './QrDesktopLoginScanFlow.test';
 import qrDesktopLoginConfirmationPolicyTest from './QrDesktopLoginConfirmationPolicy.test';
 import readerDocumentTest from './ReaderDocument.test';
+import readerImageBackdropTest from './ReaderImageBackdrop.test';
 import readerImageSizingTest from './ReaderImageSizing.test';
 import segmentHighlightTest from './SegmentHighlight.test';
 import rdbSchemaTest from './RdbSchema.test';
@@ -149,6 +150,7 @@ export default function testsuite(): void {
   qrDesktopLoginScanFlowTest();
   qrDesktopLoginConfirmationPolicyTest();
   readerDocumentTest();
+  readerImageBackdropTest();
   readerImageSizingTest();
   linkCardMetaTest();
   segmentHighlightTest();

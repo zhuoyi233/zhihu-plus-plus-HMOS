@@ -28,7 +28,9 @@ import {
   clearFormulaByteCache,
   isTrustedReaderImageUrl,
   previewImageSize,
-  READER_IMAGE_BACKDROP,
+  readerImageBackdrop,
+  ReaderImageInk,
+  ReaderImageProbe,
   parseZhihuHtml,
   ReaderBlock,
   ReaderBlockDataSource,
@@ -108,7 +110,9 @@ function previewImageExtension(value: string): string {
 
 @Component
 export struct ContentImagePreview {
-  @Prop url: string = '';
+  @Prop @Watch('resetImage') url: string = '';
+  @State private ink: ReaderImageInk = ReaderImageInk.NONE;
+  private probe: ReaderImageProbe = new ReaderImageProbe();
   onClose: () => void = () => {};
   @State private previewScale: number = 1;
   @State private previewOffsetX: number = 0;
@@ -124,7 +128,14 @@ export struct ContentImagePreview {
   private panStartX: number = 0;
   private panStartY: number = 0;
 
+  private resetImage(): void {
+    this.probe.reset();
+    this.ink = ReaderImageInk.NONE;
+    this.imageRatio = 0;
+  }
+
   aboutToDisappear(): void {
+    this.probe.reset();
     if (this.statusTimerId >= 0) {
       clearTimeout(this.statusTimerId);
       this.statusTimerId = -1;
@@ -134,11 +145,11 @@ export struct ContentImagePreview {
   build() {
     Stack({ alignContent: Alignment.Center }) {
       // 只给实际画面铺底，保留四周的深色遮罩与全屏手势区域。
-      if (this.imageRatio > 0) {
+      if (this.imageRatio > 0 && this.ink === ReaderImageInk.DARK) {
         Rect()
           .width(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).width)
           .height(previewImageSize(this.imageRatio, this.containerWidth, this.containerHeight).height)
-          .fill(READER_IMAGE_BACKDROP)
+          .fill(readerImageBackdrop(this.ink, true))
           .scale({ x: this.previewScale, y: this.previewScale, z: 1 })
           .translate({ x: this.previewOffsetX, y: this.previewOffsetY })
           .hitTestBehavior(HitTestMode.None)
@@ -151,6 +162,10 @@ export struct ContentImagePreview {
         .onComplete((event) => {
           if (event !== undefined && event.width > 0 && event.height > 0) {
             this.imageRatio = event.width / event.height;
+            if (event.loadingStatus === 1) {
+              this.probe.inspect(this.getUIContext(), 'content_image_preview', this.url, this.imageRatio,
+                (ink: ReaderImageInk): void => { this.ink = ink; });
+            }
           }
         })
         .scale({ x: this.previewScale, y: this.previewScale, z: 1 })
