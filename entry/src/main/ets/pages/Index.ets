@@ -128,23 +128,7 @@ import { ReadHistoryContentKind, ReadHistoryOpenTarget } from './ReadHistoryStat
 import { ProductionImageAttachmentUploaderFactory } from '../platform/SystemImageUploadPlatform';
 import { configureReadingRuntime } from './ReadingPlayerRuntime';
 
-// 保持帧序列引用稳定，首页挂载或窗口尺寸变化时不重新加载动画。
-const LAUNCH_FRAMES: ImageFrameInfo[] = [
-  { src: $r('app.media.launch_frame_01') }, { src: $r('app.media.launch_frame_02') },
-  { src: $r('app.media.launch_frame_03') }, { src: $r('app.media.launch_frame_04') },
-  { src: $r('app.media.launch_frame_05') }, { src: $r('app.media.launch_frame_06') },
-  { src: $r('app.media.launch_frame_07') }, { src: $r('app.media.launch_frame_08') },
-  { src: $r('app.media.launch_frame_09') }, { src: $r('app.media.launch_frame_10') },
-  { src: $r('app.media.launch_frame_11') }, { src: $r('app.media.launch_frame_12') },
-  { src: $r('app.media.launch_frame_13') }, { src: $r('app.media.launch_frame_14') },
-  { src: $r('app.media.launch_frame_15') }, { src: $r('app.media.launch_frame_16') },
-  { src: $r('app.media.launch_frame_17') }, { src: $r('app.media.launch_frame_18') },
-  { src: $r('app.media.launch_frame_19') }, { src: $r('app.media.launch_frame_20') },
-  { src: $r('app.media.launch_frame_21') }, { src: $r('app.media.launch_frame_22') },
-  { src: $r('app.media.launch_frame_23') }, { src: $r('app.media.launch_frame_24') },
-  { src: $r('app.media.launch_frame_25') }, { src: $r('app.media.launch_frame_26') },
-  { src: $r('app.media.launch_frame_27') }, { src: $r('app.media.launch_frame_28') }
-];
+import { LaunchMotion } from './components/LaunchMotion';
 
 @Entry
 @Component
@@ -433,15 +417,7 @@ struct Index {
       if (this.launchVisible) {
         Stack() {
           if (this.launchSide > 0) {
-            ImageAnimator()
-              .images(LAUNCH_FRAMES)
-              .width(this.launchSide)
-              .height(this.launchSide)
-              .iterations(1)
-              .duration(700)
-              .fillMode(FillMode.Forwards)
-              .state(AnimationStatus.Running)
-              .onFinish(() => this.dismissLaunch())
+            LaunchMotion({ side: this.launchSide, onDone: () => this.dismissLaunch() })
           }
         }
         .width('100%')
