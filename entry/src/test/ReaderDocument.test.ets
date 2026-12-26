@@ -271,6 +271,39 @@ export default function readerDocumentTest(): void {
       expect(blocks[0].text).assertEqual('x^2');
     });
 
+    it('rendersStandaloneInlineMarkedMatrixAsBlockFormula', 0, () => {
+      // #133：专栏 454847217 中的矩阵独占一段，但仍标为 eeimg="1"。
+      const url = 'https://www.zhihu.com/equation?tex=+%5Cbegin%7Bmatrix%7D1%262%5Cend%7Bmatrix%7D+';
+      const blocks = parseZhihuHtml('<p data-pid="mbr8Pma8"><img src="' + url +
+        '" alt=" \\begin{matrix}1&amp;2\\end{matrix} " eeimg="1"/> </p>');
+      expect(blocks.length).assertEqual(1);
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[0].sourceUrl).assertEqual(url);
+      expect(blocks[0].text).assertEqual('\\begin{matrix}1&2\\end{matrix}');
+    });
+
+    it('preservesOrderAndSourceChecksForAdjacentFormulasAndImages', 0, () => {
+      const blocks = parseZhihuHtml('<p><img eeimg="1" src="https://www.zhihu.com/equation?tex=x" alt="x">' +
+        '<img src="https://picx.zhimg.com/a.jpg" alt="图">' +
+        '<img eeimg="2" src="https://www.zhihu.com/equation?tex=y" alt="y">' +
+        '<img eeimg="1" src="https://example.com/equation?tex=z" alt="z"></p>');
+      expect(blocks.length).assertEqual(4);
+      expect(blocks[0].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[1].kind).assertEqual(ReaderBlockKind.IMAGE);
+      expect(blocks[1].sourceUrl).assertEqual('https://picx.zhimg.com/a.jpg');
+      expect(blocks[2].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[2].sourceUrl).assertEqual('https://www.zhihu.com/equation?tex=y');
+      expect(blocks[3].kind).assertEqual(ReaderBlockKind.FORMULA);
+      expect(blocks[3].sourceUrl).assertEqual('');
+      expect(blocks[3].text).assertEqual('z');
+    });
+
+    it('keepsStandaloneFigureEquationsOutOfImageCaptions', 0, () => {
+      const blocks = parseZhihuHtml('<figure><img eeimg="1" src="https://www.zhihu.com/equation?tex=x" ' +
+        'alt="x"></figure><figure><img eeimg="2" src="https://www.zhihu.com/equation?tex=y" alt="y"></figure>');
+      expect(readerDocumentStats(blocks).blockFormulaCount).assertEqual(2);
+    });
+
     it('reportsDocumentStats', 0, () => {
       const blocks = parseZhihuHtml('<h2>标题</h2><p>正文</p><p><img eeimg="2" src="formula" alt="x"></p>');
       const stats = readerDocumentStats(blocks);
