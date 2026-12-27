@@ -285,7 +285,6 @@ export struct AppShell {
   @State private projectHomeHelpShown: boolean = false;
   @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = true;
   @State private commentSheetShown: boolean = false;
-  private sheetHostHeightPx: number = 0;
   // 面板退出动画期间保留内容，避免先销毁评论树而留下空白的系统面板。
   private commentSheetTarget?: CommentDestination;
   private readonly commentSheetBack: CommentSheetBack = new CommentSheetBack();
@@ -1561,14 +1560,8 @@ export struct AppShell {
       Column()
         .bindSheet($$this.commentSheetShown, this.readerCommentSheet(), {
           preferType: SheetType.BOTTOM,
-          // 慢拖松手时系统按相邻档位的中点判定。增加只用于退出的低档，
-          // 将半屏下拉距离从窗口的 34% 缩短到 10%，不干预拖动中的反向操作。
-          detents: ['68%', SheetSize.LARGE, '48%'],
-          onDetentsDidChange: (heightPx: number): void => {
-            if (heightPx > 0 && heightPx < this.sheetHostHeightPx * 0.58) {
-              this.commentSheetShown = false;
-            }
-          },
+          // 只保留可停留的档位，让系统从松手位置直接退场，避免先吸附到低档再关闭。
+          detents: ['68%', SheetSize.LARGE],
           // 拖动时实时重排列表视口，让底部输入栏保持在屏幕下沿。
           scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           dragBar: true,
@@ -1604,9 +1597,6 @@ export struct AppShell {
     }
     .width('100%')
     .height('100%')
-    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
-      this.sheetHostHeightPx = this.getUIContext().vp2px(Number(current.height));
-    })
   }
 
   @Builder
