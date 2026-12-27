@@ -216,14 +216,21 @@ export struct CommentPage {
               .fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.primary_text'))
               .layoutWeight(1)
-            Button(this.activeRoot === undefined ? '关闭' : '返回')
-              .id('comments_sheet_back')
-              .fontColor(this.resolvedThemeColor)
-              .backgroundColor(Color.Transparent)
-              .onClick((): void => this.handleBack())
+            if (this.activeRoot !== undefined) {
+              Button('返回')
+                .id('comments_sheet_back')
+                .fontColor(this.resolvedThemeColor)
+                .backgroundColor(Color.Transparent)
+                .onClick((): void => this.handleBack())
+            } else if (this.phase === CommentPhase.READY) {
+              Row({ space: 12 }) {
+                this.sortControls()
+              }
+            }
           }
           .width('100%')
-          .padding({ left: 20, right: 4 })
+          .constraintSize({ minHeight: 44 })
+          .padding({ left: 20, right: this.activeRoot === undefined ? 16 : 4 })
         }
         this.sheetBody()
       }
@@ -248,6 +255,12 @@ export struct CommentPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page_background'))
+  }
+
+  @Builder
+  private sortControls() {
+    this.sortChip(CommentSortOrder.SCORE, '最热', 'comments_sort_score')
+    this.sortChip(CommentSortOrder.TIME, '最新', 'comments_sort_time')
   }
 
   @Builder
@@ -337,16 +350,25 @@ export struct CommentPage {
     }
   }
 
+  private commentScrollOptions(): NestedScrollOptions {
+    // 半模态先上拉展开；下拉时列表先回到顶部，剩余位移再交给面板。
+    return {
+      scrollForward: this.sheetBack ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_ONLY,
+      scrollBackward: this.sheetBack ? NestedScrollMode.SELF_FIRST : NestedScrollMode.SELF_ONLY
+    };
+  }
+
   @Builder
   private rootCommentList() {
     List({ space: 16, scroller: this.rootScroller }) {
-      ListItem() {
-        Row({ space: 12 }) {
-          this.sortChip(CommentSortOrder.SCORE, '最热', 'comments_sort_score')
-          this.sortChip(CommentSortOrder.TIME, '最新', 'comments_sort_time')
+      if (this.sheetBack === undefined) {
+        ListItem() {
+          Row({ space: 12 }) {
+            this.sortControls()
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
         }
-        .width('100%')
-        .justifyContent(FlexAlign.End)
       }
       ForEach(this.rootListItems, (comment: CommentItem) => {
         ListItem() {
@@ -367,6 +389,7 @@ export struct CommentPage {
       }
     }
     .id('comments_root_list')
+    .nestedScroll(this.commentScrollOptions())
     .padding({ left: 16, right: 16, top: 8 })
     .width('100%')
     .height('100%')
@@ -413,6 +436,7 @@ export struct CommentPage {
       }
     }
     .id('comments_children_list')
+    .nestedScroll(this.commentScrollOptions())
     .padding({ left: 16, right: 16, top: 8 })
     .width('100%')
     .height('100%')

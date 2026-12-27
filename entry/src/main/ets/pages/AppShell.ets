@@ -284,7 +284,10 @@ export struct AppShell {
   @State private openSourceLicensesSheetShown: boolean = false;
   @State private projectHomeHelpShown: boolean = false;
   @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = false;
-  @State private commentSheetTarget?: CommentDestination = undefined;
+  @State private commentSheetShown: boolean = false;
+  private sheetHostHeightPx: number = 0;
+  // 面板退出动画期间保留内容，避免先销毁评论树而留下空白的系统面板。
+  private commentSheetTarget?: CommentDestination;
   private readonly commentSheetBack: CommentSheetBack = new CommentSheetBack();
   @State private projectHomeLaunchStatus: string = '';
   @State private accountLogoutBusy: boolean = false;
@@ -1556,14 +1559,29 @@ export struct AppShell {
           }
         })
       Column()
-        .bindSheet(this.commentSheetTarget !== undefined, this.readerCommentSheet(), {
+        .bindSheet($$this.commentSheetShown, this.readerCommentSheet(), {
           preferType: SheetType.BOTTOM,
-          detents: ['68%', SheetSize.LARGE],
+          // 慢拖松手时系统按相邻档位的中点判定。增加只用于退出的低档，
+          // 将半屏下拉距离从窗口的 34% 缩短到 10%，不干预拖动中的反向操作。
+          detents: ['68%', SheetSize.LARGE, '48%'],
+          onDetentsDidChange: (heightPx: number): void => {
+            if (heightPx > 0 && heightPx < this.sheetHostHeightPx * 0.58) {
+              this.commentSheetShown = false;
+            }
+          },
+          // 拖动时实时重排列表视口，让底部输入栏保持在屏幕下沿。
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
           dragBar: true,
           showClose: false,
           backgroundColor: $r('app.color.page_background'),
+          // 注册 onWillDismiss 后系统默认先回弹再关闭；直接下拉退出时不需要二次确认。
+          onWillSpringBackWhenDismiss: (_action: SpringBackAction): void => {},
           onWillDismiss: (action: DismissSheetAction): void => {
-            if (!this.commentSheetBack.consume?.()) {
+            // 遮罩只阻挡底层触摸，不退出评论或消耗回复层的返回操作。
+            if (action.reason === DismissReason.TOUCH_OUTSIDE) {
+              return;
+            }
+            if (action.reason === DismissReason.SLIDE_DOWN || !this.commentSheetBack.consume?.()) {
               action.dismiss();
             }
           },
@@ -1586,6 +1604,9 @@ export struct AppShell {
     }
     .width('100%')
     .height('100%')
+    .onSizeChange((_previous: SizeOptions, current: SizeOptions): void => {
+      this.sheetHostHeightPx = this.getUIContext().vp2px(Number(current.height));
+    })
   }
 
   @Builder
@@ -2864,9 +2885,9 @@ export struct AppShell {
   private readerCommentSheet() {
     if (this.commentSheetTarget !== undefined) {
       this.commentContent(this.commentSheetTarget, (next: AppDestination): void => {
-        this.commentSheetTarget = undefined;
+        this.commentSheetShown = false;
         this.navigate(next);
-      }, (): void => { this.commentSheetTarget = undefined; }, this.commentSheetBack)
+      }, (): void => { this.commentSheetShown = false; }, this.commentSheetBack)
     }
   }
 
@@ -2875,6 +2896,7 @@ export struct AppShell {
     if (this.commentSheetEnabled && destination.name === AppDestinationName.COMMENT &&
       destination.segmentId === undefined) {
       this.commentSheetTarget = destination;
+      this.commentSheetShown = true;
       return;
     }
     this.navigate(destination);
