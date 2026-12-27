@@ -35,9 +35,15 @@ import { commentAvatarUrl, commentImageUrls, stripCommentHtml } from './CommentT
 /** 评论输入胶囊与 PR #23 详情页底栏使用同一套 48vp 大胶囊规格。 */
 const COMMENT_INPUT_CAPSULE_HEIGHT: number = 48;
 const COMMENT_INPUT_CAPSULE_RADIUS: number = 24;
-/** 全屏评论页：根评论与子评论共用一个页面实例，返回操作按层级逐级退出。 */
+/** 半模态不在导航栈中，返回由当前面板单独处理，不广播给同内容的全屏页。 */
+export class CommentSheetBack {
+  consume?: () => boolean;
+}
+
+/** 全屏页和半模态共用评论列表、输入栏及逐级返回逻辑。 */
 @Component
 export struct CommentPage {
+  sheetBack?: CommentSheetBack;
   contentType: string = 'answer';
   contentId: string = '';
   repository: CommentRepository | undefined = undefined;
@@ -84,7 +90,11 @@ export struct CommentPage {
 
   aboutToAppear(): void {
     this.ensureEmojiCatalog();
-    publishCommentTitle({ id: this.titleStateId(), replying: false });
+    if (this.sheetBack !== undefined) {
+      this.sheetBack.consume = (): boolean => this.consumeNestedBack();
+    } else {
+      publishCommentTitle({ id: this.titleStateId(), replying: false });
+    }
     const repository = this.repository;
     const session = this.session;
     if (repository === undefined || session === undefined) {
@@ -112,7 +122,11 @@ export struct CommentPage {
   aboutToDisappear(): void {
     this.controller?.deactivate();
     this.controller = undefined;
-    removeCommentTitle(this.titleStateId());
+    if (this.sheetBack !== undefined) {
+      this.sheetBack.consume = undefined;
+    } else {
+      removeCommentTitle(this.titleStateId());
+    }
   }
 
   /** 表情表懒加载，加载完成后经 emojiCatalogVersion 广播刷新选择面板与行内渲染。 */
@@ -131,30 +145,47 @@ export struct CommentPage {
   onCommentPageBack(): void {
     const contentType = AppStorage.get<string>('commentPageBackContentType') ?? '';
     const contentId = AppStorage.get<string>('commentPageBackContentId') ?? '';
-    if (contentType !== this.contentType || contentId !== this.contentId) {
+    if (this.sheetBack !== undefined || contentType !== this.contentType || contentId !== this.contentId) {
       return;
     }
     this.handleBack();
   }
 
   private handleBack(): void {
+    if (!this.consumeNestedBack()) {
+      this.onDismiss();
+    }
+  }
+
+  private consumeNestedBack(): boolean {
     if (this.previewUrl.length > 0) {
       this.setPreviewUrl('');
-      return;
+      return true;
+    }
+    if (this.showEmojiPicker) {
+      this.showEmojiPicker = false;
+      return true;
     }
     if (this.activeRoot !== undefined) {
       this.controller?.closeChildComments();
-      return;
+      return true;
     }
-    this.onDismiss();
+    return false;
   }
 
   private setPreviewUrl(url: string): void {
     this.previewUrl = url;
+    this.syncPageTitle();
+  }
+
+  private syncPageTitle(): void {
+    if (this.sheetBack !== undefined) {
+      return;
+    }
     publishCommentTitle({
       id: this.titleStateId(),
       replying: this.activeRoot !== undefined,
-      previewing: url.length > 0
+      previewing: this.previewUrl.length > 0
     });
   }
 
@@ -177,6 +208,30 @@ export struct CommentPage {
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column() {
+        if (this.sheetBack !== undefined) {
+          Row() {
+            Text(this.activeRoot === undefined ? '评论' : '回复')
+              .id('comments_sheet_title')
+              .fontSize(18)
+              .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.primary_text'))
+              .layoutWeight(1)
+            if (this.activeRoot !== undefined) {
+              Button('返回')
+                .id('comments_sheet_back')
+                .fontColor(this.resolvedThemeColor)
+                .backgroundColor(Color.Transparent)
+                .onClick((): void => this.handleBack())
+            } else if (this.phase === CommentPhase.READY) {
+              Row({ space: 12 }) {
+                this.sortControls()
+              }
+            }
+          }
+          .width('100%')
+          .constraintSize({ minHeight: 44 })
+          .padding({ left: 20, right: this.activeRoot === undefined ? 16 : 4 })
+        }
         this.sheetBody()
       }
       .width('100%')
@@ -200,6 +255,12 @@ export struct CommentPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.page_background'))
+  }
+
+  @Builder
+  private sortControls() {
+    this.sortChip(CommentSortOrder.SCORE, '最热', 'comments_sort_score')
+    this.sortChip(CommentSortOrder.TIME, '最新', 'comments_sort_time')
   }
 
   @Builder
@@ -289,16 +350,25 @@ export struct CommentPage {
     }
   }
 
+  private commentScrollOptions(): NestedScrollOptions {
+    // 半模态先上拉展开；下拉时列表先回到顶部，剩余位移再交给面板。
+    return {
+      scrollForward: this.sheetBack ? NestedScrollMode.PARENT_FIRST : NestedScrollMode.SELF_ONLY,
+      scrollBackward: this.sheetBack ? NestedScrollMode.SELF_FIRST : NestedScrollMode.SELF_ONLY
+    };
+  }
+
   @Builder
   private rootCommentList() {
     List({ space: 16, scroller: this.rootScroller }) {
-      ListItem() {
-        Row({ space: 12 }) {
-          this.sortChip(CommentSortOrder.SCORE, '最热', 'comments_sort_score')
-          this.sortChip(CommentSortOrder.TIME, '最新', 'comments_sort_time')
+      if (this.sheetBack === undefined) {
+        ListItem() {
+          Row({ space: 12 }) {
+            this.sortControls()
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
         }
-        .width('100%')
-        .justifyContent(FlexAlign.End)
       }
       ForEach(this.rootListItems, (comment: CommentItem) => {
         ListItem() {
@@ -319,12 +389,13 @@ export struct CommentPage {
       }
     }
     .id('comments_root_list')
+    .nestedScroll(this.commentScrollOptions())
     .padding({ left: 16, right: 16, top: 8 })
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
-    .contentStartOffset(FLOATING_TITLE_BAR_OFFSET)
+    .contentStartOffset(this.sheetBack === undefined ? FLOATING_TITLE_BAR_OFFSET : 0)
     .contentEndOffset(this.bottomChromeHeight() + 16)
     .onReachEnd(() => this.controller?.loadMore())
     .visibility(this.activeRoot !== undefined ? Visibility.None : Visibility.Visible)
@@ -365,11 +436,12 @@ export struct CommentPage {
       }
     }
     .id('comments_children_list')
+    .nestedScroll(this.commentScrollOptions())
     .padding({ left: 16, right: 16, top: 8 })
     .width('100%')
     .height('100%')
     .edgeEffect(EdgeEffect.Spring)
-    .contentStartOffset(FLOATING_TITLE_BAR_OFFSET)
+    .contentStartOffset(this.sheetBack === undefined ? FLOATING_TITLE_BAR_OFFSET : 0)
     .contentEndOffset(this.bottomChromeHeight() + 16)
     .onReachEnd(() => this.controller?.loadMore())
   }
@@ -415,7 +487,7 @@ export struct CommentPage {
     .padding({
       left: $r('app.float.page_padding'),
       right: $r('app.float.page_padding'),
-      top: FLOATING_TITLE_BAR_OFFSET,
+      top: this.sheetBack === undefined ? FLOATING_TITLE_BAR_OFFSET : 0,
       bottom: this.bottomChromeHeight()
     })
   }
@@ -963,8 +1035,7 @@ export struct CommentPage {
     this.deleting = state.deleting;
     this.actionMessage = state.actionMessage ?? '';
     this.actionRequiresLogin = state.actionRequiresLogin;
-    publishCommentTitle({ id: this.titleStateId(), replying: state.activeRoot !== undefined,
-      previewing: this.previewUrl.length > 0 });
+    this.syncPageTitle();
   }
 }
 

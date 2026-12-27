@@ -21,6 +21,7 @@ import { peopleTitleText, PeopleTitleState } from './PeopleTitleBar';
 import { PeopleTitleTabs } from './PeopleContentTabs';
 import { PeopleTabsState, peopleTabsInTitleBar } from './PeopleContentTabsState';
 import { CommentTitleState, commentTitleStateId } from './CommentTitleState';
+import { CommentSheetBack } from './CommentLayer';
 import { NOTIFICATION_HUB_REFRESH_TICK_KEY, NOTIFICATION_HUB_UNREAD_TOTAL_KEY,
   NOTIFICATION_HUB_BUSY_KEY, NOTIFICATION_HUB_MARK_READ_TICK_KEY,
   NOTIFICATION_TIMELINE_REFRESH_TICK_KEY, NOTIFICATION_TIMELINE_ENTRY_KEY } from './NotificationTitleState';
@@ -76,6 +77,7 @@ import {
   LatestOperationGuard,
   NotificationEntryDestination,
   AppDestination,
+  CommentDestination,
   PrivateMessageDestination,
   ContinuousAnswerDestination,
   AppDestinationName,
@@ -167,7 +169,7 @@ export struct AppShell {
     onBack: () => void) => void =
     this.emptySearch;
   @BuilderParam commentContent: (destination: AppDestination,
-    navigate: (destination: AppDestination) => void, onBack: () => void) => void =
+    navigate: (destination: AppDestination) => void, onBack: () => void, sheetBack?: CommentSheetBack) => void =
     this.emptyComment;
   @BuilderParam questionContent: (id: string, navigate: (destination: AppDestination) => void, onBack: () => void) => void =
     this.emptyDetailContent;
@@ -281,6 +283,11 @@ export struct AppShell {
   @State private projectLicenseSheetShown: boolean = false;
   @State private openSourceLicensesSheetShown: boolean = false;
   @State private projectHomeHelpShown: boolean = false;
+  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = true;
+  @State private commentSheetShown: boolean = false;
+  // 面板退出动画期间保留内容，避免先销毁评论树而留下空白的系统面板。
+  private commentSheetTarget?: CommentDestination;
+  private readonly commentSheetBack: CommentSheetBack = new CommentSheetBack();
   @State private projectHomeLaunchStatus: string = '';
   @State private accountLogoutBusy: boolean = false;
   @State private homeReloadToken: number = 0;
@@ -909,7 +916,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.questionContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -940,7 +947,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.answerContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -974,7 +981,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.articleContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1119,7 +1126,7 @@ export struct AppShell {
       HdsNavDestination() {
         this.pinContent(
           destination.id,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1286,7 +1293,7 @@ export struct AppShell {
           (destination as ContinuousAnswerDestination).questionId,
           (destination as ContinuousAnswerDestination).answerId,
           (destination as ContinuousAnswerDestination).sort,
-          (destination: AppDestination): void => this.navigate(destination),
+          (destination: AppDestination): void => this.navigateFromReader(destination),
           (): void => {
             this.pathStack.pop();
           }
@@ -1549,6 +1556,29 @@ export struct AppShell {
               this.openSourceLicensesSheetShown = false;
             }
           }
+        })
+      Column()
+        .bindSheet($$this.commentSheetShown, this.readerCommentSheet(), {
+          preferType: SheetType.BOTTOM,
+          // 只保留可停留的档位，让系统从松手位置直接退场，避免先吸附到低档再关闭。
+          detents: ['68%', SheetSize.LARGE],
+          // 拖动时实时重排列表视口，让底部输入栏保持在屏幕下沿。
+          scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+          dragBar: true,
+          showClose: false,
+          backgroundColor: $r('app.color.page_background'),
+          // 注册 onWillDismiss 后系统默认先回弹再关闭；直接下拉退出时不需要二次确认。
+          onWillSpringBackWhenDismiss: (_action: SpringBackAction): void => {},
+          onWillDismiss: (action: DismissSheetAction): void => {
+            // 遮罩只阻挡底层触摸，不退出评论或消耗回复层的返回操作。
+            if (action.reason === DismissReason.TOUCH_OUTSIDE) {
+              return;
+            }
+            if (action.reason === DismissReason.SLIDE_DOWN || !this.commentSheetBack.consume?.()) {
+              action.dismiss();
+            }
+          },
+          onDisappear: (): void => { this.commentSheetTarget = undefined; }
         })
       Column()
         .bindSheet(this.projectHomeHelpShown, this.projectHomeHelpSheet(), {
@@ -2841,6 +2871,27 @@ export struct AppShell {
     }
   }
 
+  @Builder
+  private readerCommentSheet() {
+    if (this.commentSheetTarget !== undefined) {
+      this.commentContent(this.commentSheetTarget, (next: AppDestination): void => {
+        this.commentSheetShown = false;
+        this.navigate(next);
+      }, (): void => { this.commentSheetShown = false; }, this.commentSheetBack)
+    }
+  }
+
+  private navigateFromReader(destination: AppDestination): void {
+    // 只接管正文评论；划线评论、通知和外部链接仍走原有导航栈。
+    if (this.commentSheetEnabled && destination.name === AppDestinationName.COMMENT &&
+      destination.segmentId === undefined) {
+      this.commentSheetTarget = destination;
+      this.commentSheetShown = true;
+      return;
+    }
+    this.navigate(destination);
+  }
+
   private navigate(destination: AppDestination): void {
     const topLevelTab = topLevelTabForDestination(destination);
     if (topLevelTab !== undefined) {
@@ -3189,6 +3240,7 @@ export struct AppShell {
     AppStorage.setOrCreate('showSearchHistory', value.showSearchHistory);
     AppStorage.setOrCreate('gripFollowActions', value.gripFollowActions);
     AppStorage.setOrCreate('showHotComments', value.showHotComments);
+    AppStorage.setOrCreate('commentSheetEnabled', value.commentSheetEnabled);
     AppStorage.setOrCreate('questionInTitleBar', value.questionInTitleBar);
     AppStorage.setOrCreate('hotCommentPreviewCount', value.hotCommentPreviewCount);
     AppStorage.setOrCreate('preloadOptimization', value.preloadOptimization);

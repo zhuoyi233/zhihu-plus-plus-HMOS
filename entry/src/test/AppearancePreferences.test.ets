@@ -76,6 +76,7 @@ export default function appearancePreferencesTest(): void {
       raw.pageTurnPercent = 77;
       raw.shareActionMode = ShareActionMode.COPY;
       raw.showHotComments = false;
+      raw.commentSheetEnabled = false;
       const value = normalizeExperiencePreferences(raw);
       expect(value.bottomBarItems).assertEqual('ReadHistory,Collections,Settings');
       expect(value.startDestination).assertEqual('ReadHistory');
@@ -84,6 +85,8 @@ export default function appearancePreferencesTest(): void {
       expect(value.shareActionMode).assertEqual(ShareActionMode.COPY);
       expect(defaultExperiencePreferences().showHotComments).assertTrue();
       expect(value.showHotComments).assertFalse();
+      expect(defaultExperiencePreferences().commentSheetEnabled).assertTrue();
+      expect(value.commentSheetEnabled).assertFalse();
     });
   });
 }
