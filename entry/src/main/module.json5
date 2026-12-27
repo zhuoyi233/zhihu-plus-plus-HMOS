@@ -48,6 +48,7 @@
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:app_icon",
         "startWindowBackground": "$color:start_window_background",
+        "startWindow": "$profile:start_window",
         "orientation": "auto_rotation_restricted",
         "exported": true,
         // 连续朗读后台播报：系统朗读控件 TextReader（keepBackgroundRunning）申请 AUDIO_PLAYBACK 长时任务。

@@ -128,10 +128,15 @@ import { ReadHistoryContentKind, ReadHistoryOpenTarget } from './ReadHistoryStat
 import { ProductionImageAttachmentUploaderFactory } from '../platform/SystemImageUploadPlatform';
 import { configureReadingRuntime } from './ReadingPlayerRuntime';
 
+import { LaunchMotion } from './components/LaunchMotion';
+
 @Entry
 @Component
 struct Index {
   @State private compositionReady: boolean = false;
+  @State private launchVisible: boolean = true;
+  @State private launchSide: number = 0;
+  private launchTimeout: number = -1;
   @State private compositionPreparing: boolean = false;
   @State private session?: SessionRepository = undefined;
   @State private openedContentStore?: OpenedContentStore = undefined;
@@ -313,6 +318,18 @@ struct Index {
     });
   }
 
+  private dismissLaunch(): void {
+    if (this.launchTimeout !== -1) {
+      clearTimeout(this.launchTimeout);
+      this.launchTimeout = -1;
+    }
+    this.launchVisible = false;
+  }
+
+  onPageHide(): void {
+    this.dismissLaunch();
+  }
+
   build() {
     Stack() {
       if (this.compositionReady) {
@@ -394,8 +411,28 @@ struct Index {
             onBack: () => void): void =>
             this.continuousAnswerContent(questionId, answerId, sort, navigate, onBack)
         });
-      } else {
+      } else if (!this.launchVisible) {
         Text('正在恢复登录状态');
+      }
+      if (this.launchVisible) {
+        Stack() {
+          if (this.launchSide > 0) {
+            LaunchMotion({ side: this.launchSide, onDone: () => this.dismissLaunch() })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.start_window_background'))
+        .onSizeChange((_previous: SizeOptions, current: SizeOptions) => {
+          this.launchSide = Math.min(320, Math.min(Number(current.width), Number(current.height)) * 0.6);
+        })
+        .onClick(() => this.dismissLaunch())
+        .onAppear(() => {
+          // 异常情况下仍放行首页，不依赖图片加载成功。
+          this.launchTimeout = setTimeout(() => this.dismissLaunch(), 1000);
+        })
+        .transition(TransitionEffect.asymmetric(TransitionEffect.IDENTITY,
+          TransitionEffect.OPACITY.animation({ duration: 150 })))
       }
     }
     .width('100%')
