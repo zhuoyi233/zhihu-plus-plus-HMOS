@@ -283,7 +283,7 @@ export struct AppShell {
   @State private projectLicenseSheetShown: boolean = false;
   @State private openSourceLicensesSheetShown: boolean = false;
   @State private projectHomeHelpShown: boolean = false;
-  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = false;
+  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = true;
   @State private commentSheetShown: boolean = false;
   private sheetHostHeightPx: number = 0;
   // 面板退出动画期间保留内容，避免先销毁评论树而留下空白的系统面板。

@@ -158,7 +158,7 @@ export struct AppearanceSettingsPage {
   @StorageProp('gripFollowActions') private gripFollowActions: boolean = false;
   /** 回答页底部的热评预览卡片开关。 */
   @StorageProp('showHotComments') private showHotComments: boolean = true;
-  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = false;
+  @StorageProp('commentSheetEnabled') private commentSheetEnabled: boolean = true;
   @StorageProp('questionInTitleBar') private questionInTitleBar: boolean = false;
   @StorageProp('scrollFeelPreset') private scrollFeelPreset: string = ScrollFeelPreset.SMOOTH;
   @StorageProp('homeSearchBarStyle') private homeSearchBarStyle: string = HomeSearchBarStyle.OUTLINED;
