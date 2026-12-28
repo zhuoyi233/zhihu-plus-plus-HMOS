@@ -77,6 +77,8 @@ export function feedTopContentInset(): number {
 export const FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP: number = 8;
 
 const FEED_RING_SIZE_VP: number = 30;
+// LoadingProgress 为拖尾留有内边距：30vp 布局下主体约 19vp。仅放大绘制，不改变占位和圆心。
+const FEED_SPINNER_SCALE: number = 1.6;
 
 /** 加载更多时给悬浮底栏及系统手势区留出空间，圆圈完整停在底栏上方。 */
 @Component
@@ -92,6 +94,7 @@ export struct FeedLoadMoreIndicator {
         .width(FEED_RING_SIZE_VP)
         .height(FEED_RING_SIZE_VP)
         .color(this.resolvedThemeColor)
+        .scale({ x: FEED_SPINNER_SCALE, y: FEED_SPINNER_SCALE })
         .transition(TransitionEffect.asymmetric(
           TransitionEffect.opacity(0).combine(TransitionEffect.scale({ x: 0.75, y: 0.75 }))
             .animation({ duration: 160, curve: Curve.EaseOut }),
@@ -298,6 +301,7 @@ struct FeedPullDownIndicatorView {
           LoadingProgress()
             .width(FEED_RING_SIZE_VP).height(FEED_RING_SIZE_VP)
             .color(this.resolvedThemeColor)
+            .scale({ x: FEED_SPINNER_SCALE, y: FEED_SPINNER_SCALE })
         } else {
           Progress({ value: Math.min(this.motion.distance, PULL_REFRESH_TRIGGER_OFFSET_VP),
             total: PULL_REFRESH_TRIGGER_OFFSET_VP, type: ProgressType.Ring })
