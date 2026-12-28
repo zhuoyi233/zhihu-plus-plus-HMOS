@@ -1,15 +1,15 @@
 {
-  "tag_name": "HMOSv0.6.2",
-  "name": "HMOSv0.6.2",
-  "html_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/tag/HMOSv0.6.2",
-  "published_at": "2026-12-27T07:35:09Z",
-  "body": "# ZhihuPlusPlus-HMOS v0.6.2\r\n\r\n本次更新以**阅读体验**为主，支持在正文上方展开半屏评论，改善短回答切换和公式显示，并加入刘看山启动动画。自 v0.6.1 以来共 5 个提交。\r\n\r\n## 💬 半屏评论\r\n\r\n- 点击评论入口或通过双击手势打开评论时，评论面板从底部弹出，正文保留在原来的阅读位置。\r\n- 上拉可展开面板，评论列表回到顶部后继续下拉即可关闭。喜欢全屏浏览的用户可在设置中关闭「半屏显示正文评论」。\r\n\r\n## 📖 回答切换与图文显示\r\n\r\n- 修复短回答不足一屏时无法上滑切换到下一答的问题。到达第一答或最后一答时，继续滑动会看到回弹和提示。\r\n- 修复部分行间公式被当成普通图片、末尾多余换行导致公式过小的问题。\r\n- 向上或向下滑动时提前加载并缓存附近的公式，减少快速滚动时的等待。\r\n- 在正文和全屏预览中，为与背景明暗相近的黑白单色透明插图加上衬底，让线条更清晰。\r\n- 感谢 [@Songchi-web](https://github.com/Songchi-web) 修复短回答无法上滑切换的问题（[#144](https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/pull/144)）。\r\n\r\n## 🎨 启动动画\r\n\r\n- 新增刘看山探头、眨眼的启动动画，适配浅色和深色模式，点击屏幕即可跳过。\r\n\r\n## 📥 下载与安装\r\n\r\n1. 下载下方附件 `ZhihuPlusPlus-HMOS-v0.6.2-unsigned.hap`\r\n2. 使用 [小白调试助手](https://github.com/likuai2010/auto-installer) 或 [HoKit](https://github.com/yabi-zzh/HoKit/releases) 自行签名\r\n3. 覆盖安装即可升级，原有登录状态、设置与历史数据会保留\r\n\r\n> [!IMPORTANT]\r\n> 要求设备系统为 **HarmonyOS 6.1.0（API 23）及以上**。\r\n> 半屏评论默认开启，已关闭该选项的用户会保留原设置。\r\n> 本项目非知乎官方产品，内容来自知乎网站，服务端接口变化可能导致部分功能失效。\r\n",
+  "tag_name": "HMOSv0.6.3",
+  "name": "HMOSv0.6.3-hotfix",
+  "html_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/tag/HMOSv0.6.3",
+  "published_at": "2026-12-28T15:49:23Z",
+  "body": "# ZhihuPlusPlus-HMOS v0.6.3\n\n本次**热修复**（hotfix）解决了开启自动刷新后，重新启动应用仍只显示上次推荐的问题，并改善了下拉刷新和上拉加载时的动画。自 v0.6.2 以来共 2 个提交。\n\n## 🐞 首页启动与刷新\n\n- 开启「启动时自动刷新首页」后，首页会先显示上次的推荐，再在后台获取新内容，刷新失败时保留已有内容。\n- 关闭自动刷新后，首次手动下拉就会获取新推荐，不再重复显示启动时的缓存。\n\n## 🎨 下拉刷新与上拉加载\n\n- 下拉时，进度环在顶部空白区域居中显示，松手后不再突然缩小。\n- 下拉到可以松手刷新的位置时，支持振动的设备会轻振一次。\n- 上拉加载下一页时，只有等待超过 150 毫秒才会逐渐显示加载提示，避免快速加载时提示一闪而过。\n\n## 📥 下载与安装\n\n1. 下载下方附件 `ZhihuPlusPlus-HMOS-v0.6.3-unsigned.hap`\n2. 使用 [小白调试助手](https://github.com/likuai2010/auto-installer) 或 [HoKit](https://github.com/yabi-zzh/HoKit/releases) 自行签名\n3. 覆盖安装即可升级，原有登录状态、设置与历史数据会保留\n\n> [!IMPORTANT]\n> 要求设备系统为 **HarmonyOS 6.1.0（API 23）及以上**。\n> 关闭自动刷新后，如果没有可用的首页缓存，启动时仍会加载新推荐。\n> 本项目非知乎官方产品，内容来自知乎网站，服务端接口变化可能导致部分功能失效。\n",
   "assets": [
     {
-      "name": "ZhihuPlusPlus-HMOS-v0.6.2-unsigned.hap",
-      "browser_download_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/download/HMOSv0.6.2/ZhihuPlusPlus-HMOS-v0.6.2-unsigned.hap",
-      "size": 4563861,
-      "sha256": "1c667d2b2bd18d53426e5db5c828840cde0b3c8cd4f02ab9494bb4da2f05c135"
+      "name": "ZhihuPlusPlus-HMOS-v0.6.3-unsigned.hap",
+      "browser_download_url": "https://github.com/zhuoyi233/zhihu-plus-plus-HMOS/releases/download/HMOSv0.6.3/ZhihuPlusPlus-HMOS-v0.6.3-unsigned.hap",
+      "size": 4570940,
+      "sha256": "617ca76af4dc90422aa160fb7de373c0360f5bc432b6460283f11d6ac9713f30"
     }
   ]
 }
