@@ -14,7 +14,9 @@ import {
   resolveFeedColumnSpec
 } from './FeedWaterfallLayout';
 import { FeedAnchorRestorer } from './FeedColumnAnchorRestore';
-import { feedRenderChrome, FeedFlowDataSource, FeedRenderItem, FeedRenderKind, feedRenderContent } from './FeedFlowDataSource';
+import {
+  feedRenderChrome, FeedFlowDataSource, FeedFooterDelay, FeedRenderItem, FeedRenderKind, feedRenderContent
+} from './FeedFlowDataSource';
 import { AppDestination, AppDestinationName, isSafeDecimalContentId } from 'core';
 import {
   onThemeColor,
@@ -122,7 +124,11 @@ export struct HomeFeedPage {
   @State private phase: HomeFeedPhase = HomeFeedPhase.IDLE;
   @State @Watch('rebuildFlowLayout') private items: Array<FeedItem> = [];
   @State private refreshing: boolean = false;
-  @State @Watch('rebuildFlowLayout') private loadingMore: boolean = false;
+  private loadingMore: boolean = false;
+  @State @Watch('rebuildFlowLayout') private footerVisible: boolean = false;
+  private readonly footerDelay: FeedFooterDelay = new FeedFooterDelay((visible: boolean): void => {
+    this.footerVisible = visible;
+  });
   @State private canLoadMore: boolean = false;
   @State @Watch('rebuildFlowLayout') private errorMessage: string = '';
   @State private requiresLogin: boolean = false;
@@ -238,6 +244,7 @@ export struct HomeFeedPage {
     this.indicator?.dispose();
     this.indicator = undefined;
     this.controller?.deactivate();
+    this.footerDelay.update(false);
     this.anchorRestorer.cancel();
     this.closeFeedMenu();
     this.menuRequestId += 1;
@@ -1021,7 +1028,7 @@ export struct HomeFeedPage {
     this.flowLayout.entries.forEach((entry: FeedFlowEntry): void => {
       renderItems.push(feedRenderContent(entry.key, entry.itemIndex, items[entry.itemIndex]));
     });
-    if (this.loadingMore) {
+    if (this.footerVisible) {
       renderItems.push(feedRenderChrome('chrome:footer', FeedRenderKind.LOADING_FOOTER));
     }
     this.flowDataSource.applyLayout(renderItems);
@@ -1063,7 +1070,7 @@ export struct HomeFeedPage {
     this.flowLayout = buildFeedFlowLayout(
       this.items.map((item: FeedItem): string => feedItemIdentity(item)),
       [],
-      spec.columns, leading, this.loadingMore, gap);
+      spec.columns, leading, this.footerVisible, gap);
     this.spliceSectionsIfNeeded();
     this.applyRenderItems();
     if (anchorItemIndex >= 0) {
@@ -1088,6 +1095,7 @@ export struct HomeFeedPage {
     this.refreshing = state.refreshing;
     this.indicator?.setRefreshing(state.refreshing);
     this.loadingMore = state.loadingMore;
+    this.footerDelay.update(state.loadingMore);
     this.canLoadMore = state.canLoadMore;
     this.errorMessage = state.errorMessage ?? '';
     this.requiresLogin = state.requiresLogin;

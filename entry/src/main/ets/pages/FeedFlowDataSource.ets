@@ -1,3 +1,36 @@
+/** 只延迟尾部通栏的插入，不延迟分页、追加内容或错误反馈。重复发布加载态不重置计时。 */
+export class FeedFooterDelay {
+  private timer: number = -1;
+  private visible: boolean = false;
+  private readonly publish: (visible: boolean) => void;
+
+  constructor(publish: (visible: boolean) => void) {
+    this.publish = publish;
+  }
+
+  update(loading: boolean): void {
+    if (!loading) {
+      if (this.timer !== -1) {
+        clearTimeout(this.timer);
+        this.timer = -1;
+      }
+      if (this.visible) {
+        this.visible = false;
+        this.publish(false);
+      }
+      return;
+    }
+    if (this.visible || this.timer !== -1) {
+      return;
+    }
+    this.timer = setTimeout((): void => {
+      this.timer = -1;
+      this.visible = true;
+      this.publish(true);
+    }, 150);
+  }
+}
+
 /** 信息流渲染条目类型：通栏横幅由各页面自行解释，内容类型区分普通卡片与日报卡。 */
 export enum FeedRenderKind {
   ERROR_BANNER,

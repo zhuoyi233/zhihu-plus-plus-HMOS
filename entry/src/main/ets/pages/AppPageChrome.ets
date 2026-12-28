@@ -76,6 +76,8 @@ export function feedTopContentInset(): number {
  */
 export const FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP: number = 8;
 
+const FEED_RING_SIZE_VP: number = 30;
+
 /** 加载更多时给悬浮底栏及系统手势区留出空间，圆圈完整停在底栏上方。 */
 @Component
 export struct FeedLoadMoreIndicator {
@@ -87,13 +89,17 @@ export struct FeedLoadMoreIndicator {
     Column() {
       LoadingProgress()
         .id(this.elementId)
-        .width(40)
-        .height(40)
+        .width(FEED_RING_SIZE_VP)
+        .height(FEED_RING_SIZE_VP)
         .color(this.resolvedThemeColor)
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.opacity(0).combine(TransitionEffect.scale({ x: 0.75, y: 0.75 }))
+            .animation({ duration: 160, curve: Curve.EaseOut }),
+          TransitionEffect.opacity(0).animation({ duration: 120, curve: Curve.EaseIn })))
     }
     .width('100%')
-    // 与 ZhihuHdsTabs 的 64vp 底栏同口径，另留 12vp 间隔。
-    .padding({ top: 12, bottom: 64 + Math.max(0, this.bottomRectHeightVp) + 12 })
+    // 只对圆环做转场，布局不随动画缩放；底栏上方和卡片下方各留 16vp。
+    .padding({ top: 16, bottom: 64 + Math.max(0, this.bottomRectHeightVp) + 16 })
   }
 }
 
@@ -253,7 +259,6 @@ export struct AppNavigationRow {
   }
 }
 
-const PULL_RING_SIZE_VP: number = 30;
 const PULL_RING_START_VP: number = 24;
 
 /** 偏移只驱动圆环，不让整个列表或 ComponentContent 每帧重建。 */
@@ -291,12 +296,12 @@ struct FeedPullDownIndicatorView {
       if (this.motion.distance > PULL_RING_START_VP) {
         if (this.motion.spinning) {
           LoadingProgress()
-            .width(PULL_RING_SIZE_VP).height(PULL_RING_SIZE_VP)
+            .width(FEED_RING_SIZE_VP).height(FEED_RING_SIZE_VP)
             .color(this.resolvedThemeColor)
         } else {
           Progress({ value: Math.min(this.motion.distance, PULL_REFRESH_TRIGGER_OFFSET_VP),
             total: PULL_REFRESH_TRIGGER_OFFSET_VP, type: ProgressType.Ring })
-            .width(PULL_RING_SIZE_VP).height(PULL_RING_SIZE_VP)
+            .width(FEED_RING_SIZE_VP).height(FEED_RING_SIZE_VP)
             .style({ strokeWidth: 2.5, enableSmoothEffect: false })
             .color(this.resolvedThemeColor)
             .backgroundColor(Color.Transparent)
@@ -307,7 +312,7 @@ struct FeedPullDownIndicatorView {
     .width('100%')
     .opacity(this.reveal())
     .scale({ x: this.ringScale(), y: this.ringScale() })
-    .translate({ y: this.motion.topInset + (this.motion.distance - PULL_RING_SIZE_VP) / 2 })
+    .translate({ y: this.motion.topInset + (this.motion.distance - FEED_RING_SIZE_VP) / 2 })
     .hitTestBehavior(HitTestMode.None)
   }
 }

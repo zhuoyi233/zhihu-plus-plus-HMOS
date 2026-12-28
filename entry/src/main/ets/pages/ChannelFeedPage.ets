@@ -20,6 +20,7 @@ import { FeedAnchorRestorer } from './FeedColumnAnchorRestore';
 import {
   feedRenderChrome,
   FeedFlowDataSource,
+  FeedFooterDelay,
   FeedRenderItem,
   FeedRenderKind,
   feedRenderContent,
@@ -135,7 +136,11 @@ export struct ChannelFeedPage {
   @State private phase: ChannelFeedPhase = ChannelFeedPhase.IDLE;
   @State @Watch('rebuildFlowLayout') private items: Array<ChannelFeedItem> = [];
   @State private refreshing: boolean = false;
-  @State @Watch('rebuildFlowLayout') private loadingMore: boolean = false;
+  private loadingMore: boolean = false;
+  @State @Watch('rebuildFlowLayout') private footerVisible: boolean = false;
+  private readonly footerDelay: FeedFooterDelay = new FeedFooterDelay((visible: boolean): void => {
+    this.footerVisible = visible;
+  });
   @State private canLoadMore: boolean = false;
   @State private requiresLogin: boolean = false;
   @State @Watch('rebuildFlowLayout') private errorMessage: string = '';
@@ -221,6 +226,7 @@ export struct ChannelFeedPage {
     this.indicator?.dispose();
     this.indicator = undefined;
     this.controller?.deactivate();
+    this.footerDelay.update(false);
     this.anchorRestorer.cancel();
     this.pendingUserBlock = undefined;
     this.keywordBlockVisible = false;
@@ -1124,7 +1130,7 @@ export struct ChannelFeedPage {
         renderItems.push(feedRenderDailyStory(`${entry.key}@${entry.itemIndex}`, entry.itemIndex, item));
       }
     });
-    if (this.loadingMore) {
+    if (this.footerVisible) {
       renderItems.push(feedRenderChrome('chrome:footer', FeedRenderKind.LOADING_FOOTER));
     }
     this.flowDataSource.applyLayout(renderItems);
@@ -1181,7 +1187,7 @@ export struct ChannelFeedPage {
     this.flowLayout = buildFeedFlowLayout(
       this.items.map((item: ChannelFeedItem): string => channelFeedItemIdentity(item)),
       this.items.map((item: ChannelFeedItem): string => item.kind === ChannelFeedItemKind.DAILY_STORY ? item.story.date : ''),
-      spec.columns, leading, this.loadingMore, gap, FEED_PAGE_HORIZONTAL_PADDING_VP);
+      spec.columns, leading, this.footerVisible, gap, FEED_PAGE_HORIZONTAL_PADDING_VP);
     this.spliceSectionsIfNeeded();
     this.applyRenderItems();
     if (anchorItemIndex >= 0) {
@@ -1213,6 +1219,7 @@ export struct ChannelFeedPage {
     this.refreshing = state.refreshing;
     this.indicator?.setRefreshing(state.refreshing);
     this.loadingMore = state.loadingMore;
+    this.footerDelay.update(state.loadingMore);
     this.canLoadMore = state.canLoadMore;
     this.requiresLogin = state.requiresLogin;
     this.errorMessage = state.errorMessage ?? '';
