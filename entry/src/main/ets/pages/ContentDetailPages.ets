@@ -2136,6 +2136,7 @@ struct ContentDetailPage {
     }.height('100%').width('100%')
       .refreshOffset(PULL_REFRESH_TRIGGER_OFFSET_VP)
       .pullDownRatio(PULL_REFRESH_PULL_DOWN_RATIO)
+      .onOffsetChange((distance: number): void => this.indicator?.onOffsetChange(distance))
       .onRefreshing((): void => { void this.refreshQuestion(); })
       .onStateChange((status: RefreshStatus): void => this.indicator?.onStateChange(status))
   }

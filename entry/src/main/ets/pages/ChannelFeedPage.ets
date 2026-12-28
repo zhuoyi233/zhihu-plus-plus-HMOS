@@ -366,6 +366,7 @@ export struct ChannelFeedPage {
         // 普通下拉只回弹、不刷新；需要下拉约半屏高才触发。
         .refreshOffset(PULL_REFRESH_TRIGGER_OFFSET_VP)
         .pullDownRatio(PULL_REFRESH_PULL_DOWN_RATIO)
+        .onOffsetChange((distance: number): void => this.indicator?.onOffsetChange(distance))
         .onRefreshing((): void => {
           // 程序化刷新（双击页签/热榜按钮）把 refreshing 置 true 时也会回调本事件：
           // 此时控制器已在刷新，再调 refresh() 会排队一次重复请求（表现为刷新两轮）。
@@ -385,7 +386,8 @@ export struct ChannelFeedPage {
           this.controller?.refresh();
         })
         .onStateChange((status: RefreshStatus): void => {
-          this.indicator?.onStateChange(status);
+          this.indicator?.onStateChange(status, this.pullGestureFromTop &&
+            Date.now() - this.lastRefreshSettleTime > REFRESH_SETTLE_QUIET_MS);
           // 下拉头回到 Inactive、或一次刷新收尾（Done）都算“回弹/收起”，记录时刻用于静默。
           if (status === RefreshStatus.Inactive || status === RefreshStatus.Done) {
             this.lastRefreshSettleTime = Date.now();
