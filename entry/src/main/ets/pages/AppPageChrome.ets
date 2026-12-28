@@ -6,6 +6,7 @@
  */
 import { DEFAULT_THEME_COLOR, onThemeColor } from 'data';
 import { ComponentContent, UIContext } from '@kit.ArkUI';
+import { performConfirmHaptic } from '../platform/HapticFeedback';
 import {
   TOP_BAR_AREA_HEIGHT_VP,
   topBarFeedStartOffsetVp,
@@ -75,6 +76,10 @@ export function feedTopContentInset(): number {
  */
 export const FEED_DIVIDER_ITEM_HORIZONTAL_PADDING_VP: number = 8;
 
+const FEED_RING_SIZE_VP: number = 30;
+// LoadingProgress 为拖尾留有内边距：30vp 布局下主体约 19vp。仅放大绘制，不改变占位和圆心。
+const FEED_SPINNER_SCALE: number = 1.6;
+
 /** 加载更多时给悬浮底栏及系统手势区留出空间，圆圈完整停在底栏上方。 */
 @Component
 export struct FeedLoadMoreIndicator {
@@ -86,13 +91,18 @@ export struct FeedLoadMoreIndicator {
     Column() {
       LoadingProgress()
         .id(this.elementId)
-        .width(40)
-        .height(40)
+        .width(FEED_RING_SIZE_VP)
+        .height(FEED_RING_SIZE_VP)
         .color(this.resolvedThemeColor)
+        .scale({ x: FEED_SPINNER_SCALE, y: FEED_SPINNER_SCALE })
+        .transition(TransitionEffect.asymmetric(
+          TransitionEffect.opacity(0).combine(TransitionEffect.scale({ x: 0.75, y: 0.75 }))
+            .animation({ duration: 160, curve: Curve.EaseOut }),
+          TransitionEffect.opacity(0).animation({ duration: 120, curve: Curve.EaseIn })))
     }
     .width('100%')
-    // 与 ZhihuHdsTabs 的 64vp 底栏同口径，另留 12vp 间隔。
-    .padding({ top: 12, bottom: 64 + Math.max(0, this.bottomRectHeightVp) + 12 })
+    // 只对圆环做转场，布局不随动画缩放；底栏上方和卡片下方各留 16vp。
+    .padding({ top: 16, bottom: 64 + Math.max(0, this.bottomRectHeightVp) + 16 })
   }
 }
 
@@ -252,33 +262,17 @@ export struct AppNavigationRow {
   }
 }
 
-/** 下拉刷新自定义区域的构造参数（ComponentContent 传参用）。 */
+const PULL_RING_START_VP: number = 24;
+
+/** 偏移只驱动圆环，不让整个列表或 ComponentContent 每帧重建。 */
+@Observed
 export class FeedPullDownIndicatorOptions {
-  /**
-   * 圆圈额外的绘制下移量（vp）。覆盖式顶栏页面传 FLOATING_TITLE_BAR_OFFSET：
-   * Refresh 头部区域从页面顶端展开，圆圈会贴着状态栏出现，需要把它挪到悬浮
-   * 标题栏下沿；占位式页面 Refresh 组件本身已在标题栏下方，保持 0。
-   */
   topInset: number = 0;
-  /**
-   * 下拉间隙是否处于展开态。ArkUI 收起头部后不会裁剪 refreshingContent——实测头部
-   * 节点已是 0×0 而圆圈仍按自身尺寸绘制，所以不展开时必须什么都不画，否则刷新结束
-   * 圆圈会常驻页面（2026-09-25 修复）。
-   */
-  active: boolean = false;
+  distance: number = 0;
+  spinning: boolean = false;
 }
 
-/**
- * 下拉刷新区域的加载圆圈：与上拉加载更多同款同尺寸，颜色跟随当前生效主题色。
- * 容器高度自适应 Refresh 指示区域（下拉间隙），justifyContent End 让圆圈贴着
- * 间隙底部、跟随下拉距离移动（等价上游 Material3 指示器随拖拽平移的行为）。
- * 注意：不要给容器设固定高度——固定高度会让内容锚定位置失控（圆圈曾因此
- * 钉在状态栏一栏，见 2026-09-15 修复）。
- * 覆盖式顶栏下（2026-09-23 起）Refresh 头部区域从页面顶端展开，圆圈会贴着状态栏
- * 出现；覆盖式页面经 topInset 传 FLOATING_TITLE_BAR_OFFSET，用绘制偏移
- * （translate，不占布局、不影响下拉触发距离）把圆圈挪到悬浮标题栏下沿；占位式
- * 页面 Refresh 本身已在标题栏下方，topInset 保持 0。
- */
+/** 从顶栏下沿（占位式页面为 0）起算，只跟随下拉间隙的一半，不改变列表布局。 */
 @Component
 struct FeedPullDownIndicatorView {
   /**
@@ -289,24 +283,41 @@ struct FeedPullDownIndicatorView {
    * 恢复之后，看起来才"正常"（2026-09-25 主页下拉刷新不跟随主题色的根因）。
    */
   @StorageProp('resolvedThemeColor') private resolvedThemeColor: string = DEFAULT_THEME_COLOR;
-  /** 必须用 @Prop：ComponentContent.update() 换新参数实例后，普通成员不会再同步进来。 */
-  @Prop active: boolean = false;
-  @Prop topInset: number = 0;
+  @ObjectLink motion: FeedPullDownIndicatorOptions;
+
+  private reveal(): number {
+    return Math.max(0, Math.min(1, (this.motion.distance - PULL_RING_START_VP) / 40));
+  }
+
+  private ringScale(): number {
+    return 0.65 + 0.35 * this.reveal();
+  }
 
   build() {
     Column() {
-      if (this.active) {
-        LoadingProgress()
-          .width(40)
-          .height(40)
-          .color(this.resolvedThemeColor)
+      // Refresh 收起后仍可能绘制子节点，不能只依赖父容器裁剪。
+      if (this.motion.distance > PULL_RING_START_VP) {
+        if (this.motion.spinning) {
+          LoadingProgress()
+            .width(FEED_RING_SIZE_VP).height(FEED_RING_SIZE_VP)
+            .color(this.resolvedThemeColor)
+            .scale({ x: FEED_SPINNER_SCALE, y: FEED_SPINNER_SCALE })
+        } else {
+          Progress({ value: Math.min(this.motion.distance, PULL_REFRESH_TRIGGER_OFFSET_VP),
+            total: PULL_REFRESH_TRIGGER_OFFSET_VP, type: ProgressType.Ring })
+            .width(FEED_RING_SIZE_VP).height(FEED_RING_SIZE_VP)
+            .style({ strokeWidth: 2.5, enableSmoothEffect: false })
+            .color(this.resolvedThemeColor)
+            .backgroundColor(Color.Transparent)
+        }
       }
     }
+    .id('feed_pull_indicator')
     .width('100%')
-    .constraintSize({ minHeight: 48 })
-    .justifyContent(FlexAlign.End)
-    .padding({ bottom: 12 })
-    .translate({ y: this.topInset })
+    .opacity(this.reveal())
+    .scale({ x: this.ringScale(), y: this.ringScale() })
+    .translate({ y: this.motion.topInset + (this.motion.distance - FEED_RING_SIZE_VP) / 2 })
+    .hitTestBehavior(HitTestMode.None)
   }
 }
 
@@ -316,7 +327,7 @@ struct FeedPullDownIndicatorView {
  */
 @Builder
 export function feedPullDownIndicator(options: FeedPullDownIndicatorOptions) {
-  FeedPullDownIndicatorView({ topInset: options.topInset, active: options.active })
+  FeedPullDownIndicatorView({ motion: options })
 }
 
 /**
@@ -324,8 +335,7 @@ export function feedPullDownIndicator(options: FeedPullDownIndicatorOptions) {
  *
  * Refresh 不指定 builder 时会画系统默认的圆形箭头（形似“刷新”图标），任何下拉——包括
  * 未达刷新阈值、以及拉到顶回弹后再次下滑——都会出现，松手即消失，容易被误认为正在
- * 刷新但内容没变。所有页面的 Refresh 都接本占位顶掉默认箭头，只在真正越过阈值/刷新时
- * 由 refreshingContent（主题色圆圈）给出反馈。
+ * 刷新但内容没变。用空占位替换默认箭头，由 refreshingContent 绘制跟手进度，松手刷新才旋转。
  */
 @Builder
 export function pullDownRefreshPlaceholder() {
@@ -341,21 +351,16 @@ export const PULL_REFRESH_TRIGGER_OFFSET_VP: number = 112;
 export const PULL_REFRESH_PULL_DOWN_RATIO: number = 0.8;
 
 /**
- * 下拉刷新圆圈的生命周期宿主：持有 ComponentContent，并把“间隙是否展开”同步给它。
- * 展开态有两个来源，缺一不可——onStateChange 覆盖手势下拉（Drag/OverDrag），
- * setRefreshing 覆盖程序化刷新（双击页签、登录重载等不经过手势的路径）。
+ * 手势和程序化刷新共用同一个指示器。松手后沿用旋转样式，直至间隙收起，避免回弹时闪回进度环。
  */
 export class FeedPullDownIndicatorHost {
   private readonly content: ComponentContent<FeedPullDownIndicatorOptions>;
-  private readonly topInset: number;
-  private dragging: boolean = false;
-  private refreshing: boolean = false;
-  private active: boolean = false;
+  private readonly motion: FeedPullDownIndicatorOptions = new FeedPullDownIndicatorOptions();
+  private confirmed: boolean = false;
 
   constructor(uiContext: UIContext, topInset: number) {
-    this.topInset = topInset;
-    this.content = new ComponentContent(uiContext, wrapBuilder(feedPullDownIndicator),
-      FeedPullDownIndicatorHost.buildOptions(topInset, false));
+    this.motion.topInset = topInset;
+    this.content = new ComponentContent(uiContext, wrapBuilder(feedPullDownIndicator), this.motion);
   }
 
   /** 传给 Refresh 的 refreshingContent。 */
@@ -363,35 +368,33 @@ export class FeedPullDownIndicatorHost {
     return this.content;
   }
 
-  onStateChange(status: RefreshStatus): void {
-    // 只有下拉超过触发阈值（OverDrag）或已进入刷新（Refresh）才显示圆圈：
-    // 未达阈值的普通下拉/回弹松手后不会刷新，露出“正在刷新”的圆圈会误导。
-    this.dragging = status === RefreshStatus.OverDrag || status === RefreshStatus.Refresh;
-    this.apply();
+  onOffsetChange(distance: number): void {
+    this.motion.distance = Math.max(0, distance);
+    if (distance <= 0) {
+      this.confirmed = false;
+      this.motion.spinning = false;
+    }
+  }
+
+  onStateChange(status: RefreshStatus, eligible: boolean = true): void {
+    if (status === RefreshStatus.OverDrag && eligible && !this.confirmed) {
+      this.confirmed = true;
+      performConfirmHaptic();
+    } else if (status === RefreshStatus.Refresh) {
+      this.motion.spinning = true;
+    } else if (status === RefreshStatus.Inactive) {
+      this.onOffsetChange(0);
+    }
   }
 
   setRefreshing(refreshing: boolean): void {
-    this.refreshing = refreshing;
-    this.apply();
+    // 程序化刷新可能在间隙展开前已结束，不把旋转状态留给下一次拖动。
+    if (refreshing || this.motion.distance === 0) {
+      this.motion.spinning = refreshing;
+    }
   }
 
   dispose(): void {
     this.content.dispose();
-  }
-
-  private apply(): void {
-    const active = this.dragging || this.refreshing;
-    if (active === this.active) {
-      return;
-    }
-    this.active = active;
-    this.content.update(FeedPullDownIndicatorHost.buildOptions(this.topInset, active));
-  }
-
-  private static buildOptions(topInset: number, active: boolean): FeedPullDownIndicatorOptions {
-    const options = new FeedPullDownIndicatorOptions();
-    options.topInset = topInset;
-    options.active = active;
-    return options;
   }
 }

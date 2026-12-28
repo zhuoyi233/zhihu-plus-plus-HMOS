@@ -46,6 +46,33 @@ class ControlledFeedRepository implements FeedRepository {
 
 }
 
+class SeededRefreshFeedRepository extends ControlledFeedRepository {
+  consumeResult: boolean = true;
+  consumeCalls: number = 0;
+  consumeError?: Error;
+  gateConsume: boolean = false;
+  private resolveConsume?: (value: boolean) => void;
+
+  consumeStartupSeed(): Promise<boolean> {
+    this.consumeCalls += 1;
+    if (this.consumeError !== undefined) {
+      return Promise.reject(this.consumeError);
+    }
+    if (this.gateConsume) {
+      return new Promise<boolean>((resolve: (value: boolean) => void): void => {
+        this.resolveConsume = resolve;
+      });
+    }
+    return Promise.resolve(this.consumeResult);
+  }
+
+  releaseConsume(value: boolean): void {
+    const resolve = this.resolveConsume;
+    this.resolveConsume = undefined;
+    resolve?.(value);
+  }
+}
+
 class RejectedHomeFeedRepository implements FeedRepository {
   async loadHomePage(_cursor?: string): Promise<FeedPage> {
     throw new HttpFailure(HttpFailureKind.AUTHENTICATION, 403);
@@ -299,6 +326,91 @@ export default function homeFeedStateTest(): void {
       expect(repository.cursors.length).assertEqual(1);
       expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
       expect(controller.snapshot().items[0].id).assertEqual('retained');
+    });
+
+    it('silentlyRefreshesSeededStartupWhenRepositoryAllows', 0, async () => {
+      const repository = new SeededRefreshFeedRepository();
+      const controller = new HomeFeedController(repository);
+      controller.activate();
+      controller.restoreItems([feed('seed')]);
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+      expect(controller.snapshot().items[0].id).assertEqual('seed');
+
+      const loading = controller.loadInitial();
+      await flushRemoteFilter();
+      expect(repository.consumeCalls).assertEqual(1);
+      expect(repository.cursors.length).assertEqual(1);
+      expect(repository.cursors[0]).assertUndefined();
+      // 网络返回前保留预填条目，后台刷新不显示刷新指示器。
+      expect(controller.snapshot().items[0].id).assertEqual('seed');
+      expect(controller.snapshot().refreshing).assertFalse();
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+
+      repository.succeed(0, page([feed('fresh')], undefined, true));
+      await loading;
+      expect(controller.snapshot().items[0].id).assertEqual('fresh');
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+      expect(controller.snapshot().refreshing).assertFalse();
+    });
+
+    it('keepsSeededStartupWithoutNetworkWhenAutoRefreshDisabled', 0, async () => {
+      const repository = new SeededRefreshFeedRepository();
+      repository.consumeResult = false;
+      const controller = new HomeFeedController(repository);
+      controller.activate();
+      controller.restoreItems([feed('seed')]);
+
+      await controller.loadInitial();
+      expect(repository.consumeCalls).assertEqual(1);
+      expect(repository.cursors.length).assertEqual(0);
+      expect(controller.snapshot().items[0].id).assertEqual('seed');
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+    });
+
+    it('toleratesStartupPreferenceFailureWithoutDroppingSeededItems', 0, async () => {
+      const repository = new SeededRefreshFeedRepository();
+      repository.consumeError = new Error('preferences unavailable');
+      const controller = new HomeFeedController(repository);
+      controller.activate();
+      controller.restoreItems([feed('seed')]);
+
+      await controller.loadInitial();
+      expect(repository.consumeCalls).assertEqual(1);
+      expect(repository.cursors.length).assertEqual(0);
+      expect(controller.snapshot().items[0].id).assertEqual('seed');
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+    });
+
+    it('keepsSeededItemsWhenSilentStartupRefreshFails', 0, async () => {
+      const repository = new SeededRefreshFeedRepository();
+      const controller = new HomeFeedController(repository);
+      controller.activate();
+      controller.restoreItems([feed('seed')]);
+
+      const loading = controller.loadInitial();
+      await flushRemoteFilter();
+      expect(repository.cursors.length).assertEqual(1);
+      repository.fail(0);
+      await loading;
+      expect(controller.snapshot().items[0].id).assertEqual('seed');
+      expect(controller.snapshot().phase).assertEqual(HomeFeedPhase.READY);
+      expect(controller.snapshot().refreshing).assertFalse();
+    });
+
+    it('dropsSeededStartupRefreshWhenDeactivatedWhileReadingPreferences', 0, async () => {
+      const repository = new SeededRefreshFeedRepository();
+      repository.gateConsume = true;
+      const controller = new HomeFeedController(repository);
+      controller.activate();
+      controller.restoreItems([feed('seed')]);
+
+      const loading = controller.loadInitial();
+      await flushRemoteFilter();
+      controller.deactivate();
+      repository.releaseConsume(true);
+      await loading;
+      expect(repository.consumeCalls).assertEqual(1);
+      expect(repository.cursors.length).assertEqual(0);
     });
 
     it('appendsOnePaginationRequestAndUsesServerCursor', 0, async () => {

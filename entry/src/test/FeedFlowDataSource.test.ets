@@ -3,6 +3,7 @@ import {
   feedRenderChrome,
   feedRenderContent,
   FeedFlowDataSource,
+  FeedFooterDelay,
   FeedRenderItem,
   FeedRenderKind
 } from '../main/ets/pages/FeedFlowDataSource';
@@ -66,6 +67,29 @@ function keysOf(source: FeedFlowDataSource): Array<string> {
 
 export default function feedFlowDataSourceTest(): void {
   describe('feedFlowDataSourceTest', () => {
+    it('skipsFooterWhenPaginationFinishesBeforeDelay', 0, async () => {
+      const events: Array<boolean> = [];
+      const footer = new FeedFooterDelay((visible: boolean): void => { events.push(visible); });
+      footer.update(true);
+      footer.update(false);
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 200); });
+      expect(events.length).assertEqual(0);
+    });
+
+    it('showsOneFooterForSlowPaginationAndClearsItImmediately', 0, async () => {
+      const events: Array<boolean> = [];
+      const footer = new FeedFooterDelay((visible: boolean): void => { events.push(visible); });
+      footer.update(true);
+      footer.update(true);
+      expect(events.length).assertEqual(0);
+      await new Promise<void>((resolve: () => void): void => { setTimeout(resolve, 200); });
+      footer.update(true);
+      expect(events.join(',')).assertEqual('true');
+      footer.update(false);
+      footer.update(false);
+      expect(events.join(',')).assertEqual('true,false');
+    });
+
     it('notifiesAddsForTailAppends', 0, () => {
       const source = new FeedFlowDataSource();
       const listener = new RecordingListener();

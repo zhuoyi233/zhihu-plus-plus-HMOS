@@ -20,6 +20,7 @@ import { FeedAnchorRestorer } from './FeedColumnAnchorRestore';
 import {
   feedRenderChrome,
   FeedFlowDataSource,
+  FeedFooterDelay,
   FeedRenderItem,
   FeedRenderKind,
   feedRenderContent,
@@ -135,7 +136,11 @@ export struct ChannelFeedPage {
   @State private phase: ChannelFeedPhase = ChannelFeedPhase.IDLE;
   @State @Watch('rebuildFlowLayout') private items: Array<ChannelFeedItem> = [];
   @State private refreshing: boolean = false;
-  @State @Watch('rebuildFlowLayout') private loadingMore: boolean = false;
+  private loadingMore: boolean = false;
+  @State @Watch('rebuildFlowLayout') private footerVisible: boolean = false;
+  private readonly footerDelay: FeedFooterDelay = new FeedFooterDelay((visible: boolean): void => {
+    this.footerVisible = visible;
+  });
   @State private canLoadMore: boolean = false;
   @State private requiresLogin: boolean = false;
   @State @Watch('rebuildFlowLayout') private errorMessage: string = '';
@@ -221,6 +226,7 @@ export struct ChannelFeedPage {
     this.indicator?.dispose();
     this.indicator = undefined;
     this.controller?.deactivate();
+    this.footerDelay.update(false);
     this.anchorRestorer.cancel();
     this.pendingUserBlock = undefined;
     this.keywordBlockVisible = false;
@@ -366,6 +372,7 @@ export struct ChannelFeedPage {
         // 普通下拉只回弹、不刷新；需要下拉约半屏高才触发。
         .refreshOffset(PULL_REFRESH_TRIGGER_OFFSET_VP)
         .pullDownRatio(PULL_REFRESH_PULL_DOWN_RATIO)
+        .onOffsetChange((distance: number): void => this.indicator?.onOffsetChange(distance))
         .onRefreshing((): void => {
           // 程序化刷新（双击页签/热榜按钮）把 refreshing 置 true 时也会回调本事件：
           // 此时控制器已在刷新，再调 refresh() 会排队一次重复请求（表现为刷新两轮）。
@@ -385,7 +392,8 @@ export struct ChannelFeedPage {
           this.controller?.refresh();
         })
         .onStateChange((status: RefreshStatus): void => {
-          this.indicator?.onStateChange(status);
+          this.indicator?.onStateChange(status, this.pullGestureFromTop &&
+            Date.now() - this.lastRefreshSettleTime > REFRESH_SETTLE_QUIET_MS);
           // 下拉头回到 Inactive、或一次刷新收尾（Done）都算“回弹/收起”，记录时刻用于静默。
           if (status === RefreshStatus.Inactive || status === RefreshStatus.Done) {
             this.lastRefreshSettleTime = Date.now();
@@ -1122,7 +1130,7 @@ export struct ChannelFeedPage {
         renderItems.push(feedRenderDailyStory(`${entry.key}@${entry.itemIndex}`, entry.itemIndex, item));
       }
     });
-    if (this.loadingMore) {
+    if (this.footerVisible) {
       renderItems.push(feedRenderChrome('chrome:footer', FeedRenderKind.LOADING_FOOTER));
     }
     this.flowDataSource.applyLayout(renderItems);
@@ -1179,7 +1187,7 @@ export struct ChannelFeedPage {
     this.flowLayout = buildFeedFlowLayout(
       this.items.map((item: ChannelFeedItem): string => channelFeedItemIdentity(item)),
       this.items.map((item: ChannelFeedItem): string => item.kind === ChannelFeedItemKind.DAILY_STORY ? item.story.date : ''),
-      spec.columns, leading, this.loadingMore, gap, FEED_PAGE_HORIZONTAL_PADDING_VP);
+      spec.columns, leading, this.footerVisible, gap, FEED_PAGE_HORIZONTAL_PADDING_VP);
     this.spliceSectionsIfNeeded();
     this.applyRenderItems();
     if (anchorItemIndex >= 0) {
@@ -1211,6 +1219,7 @@ export struct ChannelFeedPage {
     this.refreshing = state.refreshing;
     this.indicator?.setRefreshing(state.refreshing);
     this.loadingMore = state.loadingMore;
+    this.footerDelay.update(state.loadingMore);
     this.canLoadMore = state.canLoadMore;
     this.requiresLogin = state.requiresLogin;
     this.errorMessage = state.errorMessage ?? '';

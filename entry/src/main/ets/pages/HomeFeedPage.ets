@@ -14,7 +14,9 @@ import {
   resolveFeedColumnSpec
 } from './FeedWaterfallLayout';
 import { FeedAnchorRestorer } from './FeedColumnAnchorRestore';
-import { feedRenderChrome, FeedFlowDataSource, FeedRenderItem, FeedRenderKind, feedRenderContent } from './FeedFlowDataSource';
+import {
+  feedRenderChrome, FeedFlowDataSource, FeedFooterDelay, FeedRenderItem, FeedRenderKind, feedRenderContent
+} from './FeedFlowDataSource';
 import { AppDestination, AppDestinationName, isSafeDecimalContentId } from 'core';
 import {
   onThemeColor,
@@ -122,7 +124,11 @@ export struct HomeFeedPage {
   @State private phase: HomeFeedPhase = HomeFeedPhase.IDLE;
   @State @Watch('rebuildFlowLayout') private items: Array<FeedItem> = [];
   @State private refreshing: boolean = false;
-  @State @Watch('rebuildFlowLayout') private loadingMore: boolean = false;
+  private loadingMore: boolean = false;
+  @State @Watch('rebuildFlowLayout') private footerVisible: boolean = false;
+  private readonly footerDelay: FeedFooterDelay = new FeedFooterDelay((visible: boolean): void => {
+    this.footerVisible = visible;
+  });
   @State private canLoadMore: boolean = false;
   @State @Watch('rebuildFlowLayout') private errorMessage: string = '';
   @State private requiresLogin: boolean = false;
@@ -214,8 +220,9 @@ export struct HomeFeedPage {
     }
     // 挂载即并行预取待提交页：不等首屏 loadInitial 完成，用户第一次下拉时通常已就绪。
     this.prefetchPendingPage();
-    // 冷启动首屏可能来自硬盘快照（已先渲染）：设置允许时静默补一次网络刷新，
-    // 刷新期间预取让位，避免启动瞬间两路请求打同一接口。
+    // 冷启动首屏可能来自硬盘快照（已先渲染）：预热快照预填时由控制器在 loadInitial()
+    // 内按「启动时自动刷新首页」静默刷新；未预填时由 loadInitial() 读快照，再按
+    // refreshAfterStartupCache() 补一次网络刷新。刷新期间预取让位，避免启动瞬间两路请求。
     void controller.loadInitial().then((): void => {
       if (this.repository?.refreshAfterStartupCache?.() ?? false) {
         void controller.refresh(true).then((): void => {
@@ -237,6 +244,7 @@ export struct HomeFeedPage {
     this.indicator?.dispose();
     this.indicator = undefined;
     this.controller?.deactivate();
+    this.footerDelay.update(false);
     this.anchorRestorer.cancel();
     this.closeFeedMenu();
     this.menuRequestId += 1;
@@ -405,6 +413,7 @@ export struct HomeFeedPage {
           // 普通下拉只回弹、不刷新；需要下拉约半屏高才触发。
           .refreshOffset(PULL_REFRESH_TRIGGER_OFFSET_VP)
           .pullDownRatio(PULL_REFRESH_PULL_DOWN_RATIO)
+          .onOffsetChange((distance: number): void => this.indicator?.onOffsetChange(distance))
           .onRefreshing(() => {
             // 程序化刷新（双击页签/登录重载）把 refreshing 置 true 时也会回调本事件：
             // 此时控制器已在刷新，再调 refresh() 会排队一次重复请求（表现为刷新两轮）。
@@ -435,7 +444,8 @@ export struct HomeFeedPage {
             this.prefetchPendingPage();
           })
           .onStateChange((status: RefreshStatus): void => {
-            this.indicator?.onStateChange(status);
+            this.indicator?.onStateChange(status, this.pullGestureFromTop &&
+              Date.now() - this.lastRefreshSettleTime > REFRESH_SETTLE_QUIET_MS);
             // 下拉头回到 Inactive、或一次刷新收尾（Done）都算“回弹/收起”，记录时刻用于静默。
             if (status === RefreshStatus.Inactive || status === RefreshStatus.Done) {
               this.lastRefreshSettleTime = Date.now();
@@ -1018,7 +1028,7 @@ export struct HomeFeedPage {
     this.flowLayout.entries.forEach((entry: FeedFlowEntry): void => {
       renderItems.push(feedRenderContent(entry.key, entry.itemIndex, items[entry.itemIndex]));
     });
-    if (this.loadingMore) {
+    if (this.footerVisible) {
       renderItems.push(feedRenderChrome('chrome:footer', FeedRenderKind.LOADING_FOOTER));
     }
     this.flowDataSource.applyLayout(renderItems);
@@ -1060,7 +1070,7 @@ export struct HomeFeedPage {
     this.flowLayout = buildFeedFlowLayout(
       this.items.map((item: FeedItem): string => feedItemIdentity(item)),
       [],
-      spec.columns, leading, this.loadingMore, gap);
+      spec.columns, leading, this.footerVisible, gap);
     this.spliceSectionsIfNeeded();
     this.applyRenderItems();
     if (anchorItemIndex >= 0) {
@@ -1085,6 +1095,7 @@ export struct HomeFeedPage {
     this.refreshing = state.refreshing;
     this.indicator?.setRefreshing(state.refreshing);
     this.loadingMore = state.loadingMore;
+    this.footerDelay.update(state.loadingMore);
     this.canLoadMore = state.canLoadMore;
     this.errorMessage = state.errorMessage ?? '';
     this.requiresLogin = state.requiresLogin;

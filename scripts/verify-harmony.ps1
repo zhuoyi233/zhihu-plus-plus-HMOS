@@ -328,6 +328,86 @@ function Get-SdkApiVersion {
   throw "$Description 必须为 SDK 版本，例如 26.0.0 或 6.1.1(24)：$SdkVersion"
 }
 
+function Get-HypiumTestOutcome {
+  param(
+    [string]$TestResultPath,
+    [int]$RequiredTestCount
+  )
+
+  $testResult = Get-Content -LiteralPath $TestResultPath -Raw
+  $summaryPattern = 'Tests run:\s*(\d+),\s*Failure:\s*(\d+),\s*Error:\s*(\d+),\s*Pass:\s*(\d+),\s*Ignore:\s*(\d+)'
+  $summaryMatches = [regex]::Matches($testResult, $summaryPattern)
+  if ($summaryMatches.Count -ne 1) {
+    return [pscustomobject]@{
+      Kind = 'Fail'
+      Message = 'Hypium 报告缺少唯一的 Tests run 汇总。'
+      Passed = 0
+    }
+  }
+  $summary = $summaryMatches[0]
+  $testsRun = [int]$summary.Groups[1].Value
+  $failures = [int]$summary.Groups[2].Value
+  $errors = [int]$summary.Groups[3].Value
+  $passed = [int]$summary.Groups[4].Value
+  $ignored = [int]$summary.Groups[5].Value
+  $lines = @(Get-Content -LiteralPath $TestResultPath)
+  $testEntries = @($lines | Where-Object { $_ -match '^test=.+$' }).Count
+  $resultLines = @($lines | Where-Object { $_ -match '^result=.+$' })
+  $resultEntries = $resultLines.Count
+  $successEntries = @($resultLines | Where-Object { $_ -match '^result=Success\s*$' }).Count
+
+  $pairedResultCount = 0
+  $orphanTestCount = 0
+  for ($index = 0; $index -lt $lines.Count; $index++) {
+    if ($lines[$index] -notmatch '^test=.+$') {
+      continue
+    }
+    if ($index + 1 -lt $lines.Count -and $lines[$index + 1] -match '^result=.+$') {
+      $pairedResultCount += 1
+    } else {
+      $orphanTestCount += 1
+    }
+  }
+
+  # Previewer 多线程日志交织会在 test_result.txt 留下无配对 result 的孤立伪 test 条目；
+  # 只有其余汇总与结果完全一致时才认定为可重试的报告污染，真实失败不重试。
+  $isIsolatedOrphanCase = (
+    $testsRun -eq $RequiredTestCount -and
+    $failures -eq 0 -and $errors -eq 0 -and $ignored -eq 0 -and $passed -eq $RequiredTestCount -and
+    $resultEntries -eq $RequiredTestCount -and $successEntries -eq $RequiredTestCount -and
+    $testEntries -gt $resultEntries -and $pairedResultCount -eq $resultEntries -and
+    $orphanTestCount -gt 0 -and ($orphanTestCount + $pairedResultCount) -eq $testEntries
+  )
+  if ($isIsolatedOrphanCase) {
+    return [pscustomobject]@{
+      Kind = 'RetryableOrphanEntries'
+      Message = "Hypium 用例数不一致：期望 $RequiredTestCount，汇总 $testsRun，test 行 $testEntries，result 行 $resultEntries（检测到 $orphanTestCount 个孤立伪条目）。"
+      Passed = $passed
+    }
+  }
+  if ($testsRun -ne $RequiredTestCount -or $testEntries -ne $RequiredTestCount -or
+    $resultEntries -ne $RequiredTestCount) {
+    return [pscustomobject]@{
+      Kind = 'Fail'
+      Message = "Hypium 用例数不一致：期望 $RequiredTestCount，汇总 $testsRun，test 行 $testEntries，result 行 $resultEntries。"
+      Passed = $passed
+    }
+  }
+  if ($failures -ne 0 -or $errors -ne 0 -or $ignored -ne 0 -or
+    $passed -ne $RequiredTestCount -or $successEntries -ne $RequiredTestCount) {
+    return [pscustomobject]@{
+      Kind = 'Fail'
+      Message = "Hypium 未全量通过：Pass=$passed Failure=$failures Error=$errors Ignore=$ignored。"
+      Passed = $passed
+    }
+  }
+  return [pscustomobject]@{
+    Kind = 'Pass'
+    Message = ''
+    Passed = $passed
+  }
+}
+
 $previousLocation = Get-Location
 try {
   Set-Location $script:RepositoryRoot
@@ -464,47 +544,41 @@ try {
 
   $testResultPath = Join-Path $script:RepositoryRoot `
     "entry\.test\$($script:Product)\intermediates\test\coverage_data\test_result.txt"
-  if (Test-Path -LiteralPath $testResultPath -PathType Leaf) {
-    Remove-Item -LiteralPath $testResultPath -Force
-  }
-  $testStartedAt = [DateTime]::UtcNow
-  $testOutput = Invoke-Hvigor -ResolvedNode $resolvedNode -ResolvedHvigor $resolvedHvigor `
-    -Arguments (@('test') + $commonProperties + @('--no-daemon')) `
-    -Description '运行 ArkTS Hypium 测试'
-  if ($testOutput -notmatch 'UnitTestArkTS' -or $testOutput -notmatch 'GenerateUnitTestResult') {
-    throw 'Hvigor 输出缺少 UnitTestArkTS 或 GenerateUnitTestResult，测试链路不完整。'
-  }
-  if (-not (Test-Path -LiteralPath $testResultPath -PathType Leaf)) {
-    throw "Hypium 没有生成 test_result.txt：$testResultPath"
-  }
-  $testResultFile = Get-Item -LiteralPath $testResultPath
-  if ($testResultFile.LastWriteTimeUtc -lt $testStartedAt.AddSeconds(-2)) {
-    throw 'Hypium 报告时间早于本次测试，拒绝读取陈旧结果。'
-  }
+  $maxTestAttempts = 2
+  $hypiumPassed = 0
+  for ($testAttempt = 1; $testAttempt -le $maxTestAttempts; $testAttempt++) {
+    if (Test-Path -LiteralPath $testResultPath -PathType Leaf) {
+      Remove-Item -LiteralPath $testResultPath -Force
+    }
+    $testStartedAt = [DateTime]::UtcNow
+    $testOutput = Invoke-Hvigor -ResolvedNode $resolvedNode -ResolvedHvigor $resolvedHvigor `
+      -Arguments (@('test') + $commonProperties + @('--no-daemon')) `
+      -Description '运行 ArkTS Hypium 测试'
+    if ($testOutput -notmatch 'UnitTestArkTS' -or $testOutput -notmatch 'GenerateUnitTestResult') {
+      throw 'Hvigor 输出缺少 UnitTestArkTS 或 GenerateUnitTestResult，测试链路不完整。'
+    }
+    if (-not (Test-Path -LiteralPath $testResultPath -PathType Leaf)) {
+      throw "Hypium 没有生成 test_result.txt：$testResultPath"
+    }
+    $testResultFile = Get-Item -LiteralPath $testResultPath
+    if ($testResultFile.LastWriteTimeUtc -lt $testStartedAt.AddSeconds(-2)) {
+      throw 'Hypium 报告时间早于本次测试，拒绝读取陈旧结果。'
+    }
 
-  $testResult = Get-Content -LiteralPath $testResultPath -Raw
-  $summaryPattern = 'Tests run:\s*(\d+),\s*Failure:\s*(\d+),\s*Error:\s*(\d+),\s*Pass:\s*(\d+),\s*Ignore:\s*(\d+)'
-  $summaryMatches = [regex]::Matches($testResult, $summaryPattern)
-  if ($summaryMatches.Count -ne 1) {
-    throw 'Hypium 报告缺少唯一的 Tests run 汇总。'
-  }
-  $summary = $summaryMatches[0]
-  $testsRun = [int]$summary.Groups[1].Value
-  $failures = [int]$summary.Groups[2].Value
-  $errors = [int]$summary.Groups[3].Value
-  $passed = [int]$summary.Groups[4].Value
-  $ignored = [int]$summary.Groups[5].Value
-  $testEntries = [regex]::Matches($testResult, '(?m)^test=.+$').Count
-  $resultEntries = [regex]::Matches($testResult, '(?m)^result=.+$').Count
-  $successEntries = [regex]::Matches($testResult, '(?m)^result=Success\s*$').Count
-
-  if ($testsRun -ne $requiredTestCount -or $testEntries -ne $requiredTestCount -or
-    $resultEntries -ne $requiredTestCount) {
-    throw "Hypium 用例数不一致：期望 $requiredTestCount，汇总 $testsRun，test 行 $testEntries，result 行 $resultEntries。"
-  }
-  if ($failures -ne 0 -or $errors -ne 0 -or $ignored -ne 0 -or
-    $passed -ne $requiredTestCount -or $successEntries -ne $requiredTestCount) {
-    throw "Hypium 未全量通过：Pass=$passed Failure=$failures Error=$errors Ignore=$ignored。"
+    $testOutcome = Get-HypiumTestOutcome -TestResultPath $testResultPath -RequiredTestCount $requiredTestCount
+    if ($testOutcome.Kind -eq 'Pass') {
+      $hypiumPassed = $testOutcome.Passed
+      break
+    }
+    if ($testOutcome.Kind -eq 'RetryableOrphanEntries') {
+      if ($testAttempt -lt $maxTestAttempts) {
+        Write-Host "$($testOutcome.Message)"
+        Write-Host "检测到 Previewer 日志交织残留的孤立伪条目，自动重试一次 Hypium 测试..."
+        continue
+      }
+      throw "$($testOutcome.Message) 自动重试 1 次后仍出现孤立伪条目。"
+    }
+    throw $testOutcome.Message
   }
 
   if (-not $SkipBuild -and $script:BuildMode -eq 'release') {
@@ -526,7 +600,7 @@ try {
       -SourceBefore $releaseSourceBefore -SourceAfter $releaseSourceAfter -NotesFile $NotesFile
   }
 
-  Write-Host "HarmonyOS 迁移验证通过：API $ExpectedCompileApiVersion 编译（$($script:BuildMode)），target=$ExpectedTargetSdkVersion，compatible=$ExpectedCompatibleSdkVersion，Hypium $passed/$requiredTestCount。"
+  Write-Host "HarmonyOS 迁移验证通过：API $ExpectedCompileApiVersion 编译（$($script:BuildMode)），target=$ExpectedTargetSdkVersion，compatible=$ExpectedCompatibleSdkVersion，Hypium $hypiumPassed/$requiredTestCount。"
   Write-Host "测试报告：$testResultPath"
 } finally {
   Set-Location $previousLocation
