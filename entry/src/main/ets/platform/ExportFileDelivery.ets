@@ -62,18 +62,20 @@ export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
 }
 
-export function writeBufferToSandboxFile(path: string, buffer: ArrayBuffer): void {
+export async function writeBufferToSandboxFile(path: string, buffer: ArrayBuffer): Promise<void> {
   let file: fileIo.File | undefined = undefined;
   try {
-    file = fileIo.openSync(
+    file = await fileIo.open(
       path,
       fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC
     );
-    fileIo.writeSync(file.fd, buffer);
+    await writeDocumentContent(file.fd, buffer);
   } catch (error) {
     throw new Error(toErrorMessage(error as Object, `无法写入 ${path}`));
   } finally {
-    closeFileBestEffort(file);
+    if (file !== undefined) {
+      await fileIo.close(file);
+    }
   }
 }
 
@@ -108,15 +110,17 @@ export async function writeHtmlToSandboxFile(path: string, html: string): Promis
   }
 }
 
-function writeBufferToPickerUri(uri: string, buffer: ArrayBuffer): void {
+export async function writeBufferToPickerUri(uri: string, buffer: ArrayBuffer): Promise<void> {
   let file: fileIo.File | undefined = undefined;
   try {
-    file = fileIo.openSync(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-    fileIo.writeSync(file.fd, buffer);
+    file = await fileIo.open(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+    await writeDocumentContent(file.fd, buffer);
   } catch (error) {
     throw new Error(toErrorMessage(error as Object, '无法写入所选文件'));
   } finally {
-    closeFileBestEffort(file);
+    if (file !== undefined) {
+      await fileIo.close(file);
+    }
   }
 }
 
@@ -200,7 +204,7 @@ export async function saveImageBufferToGallery(
   ensureDirectory(tempDir);
   const tempPath = `${tempDir}/export-img-${Date.now()}.jpg`;
   try {
-    writeBufferToSandboxFile(tempPath, jpegBuffer);
+    await writeBufferToSandboxFile(tempPath, jpegBuffer);
     const config: photoAccessHelper.PhotoCreationConfig = {
       title: photoTitle,
       fileNameExtension: 'jpg',
@@ -211,7 +215,7 @@ export async function saveImageBufferToGallery(
     if (uris.length === 0) {
       return ExportDeliveryOutcome.CANCELLED;
     }
-    writeBufferToPickerUri(uris[0], jpegBuffer);
+    await writeBufferToPickerUri(uris[0], jpegBuffer);
     return ExportDeliveryOutcome.SAVED;
   } catch (error) {
     throw new Error(toErrorMessage(error as Object, '无法在相册中创建图片'));
@@ -264,7 +268,7 @@ export async function shareMarkdownContent(
     const safeName = fileName.endsWith('.md') ? fileName : `${fileName}.md`;
     const filePath = `${shareDir}/${safeName}`;
     const buffer = stringToUtf8ArrayBuffer(markdown);
-    writeBufferToSandboxFile(filePath, buffer);
+    await writeBufferToSandboxFile(filePath, buffer);
     record = {
       utd: uniformTypeDescriptor.UniformDataType.FILE,
       title: title,
