@@ -214,8 +214,9 @@ export struct HomeFeedPage {
     }
     // 挂载即并行预取待提交页：不等首屏 loadInitial 完成，用户第一次下拉时通常已就绪。
     this.prefetchPendingPage();
-    // 冷启动首屏可能来自硬盘快照（已先渲染）：设置允许时静默补一次网络刷新，
-    // 刷新期间预取让位，避免启动瞬间两路请求打同一接口。
+    // 冷启动首屏可能来自硬盘快照（已先渲染）：预热快照预填时由控制器在 loadInitial()
+    // 内按「启动时自动刷新首页」静默刷新；未预填时由 loadInitial() 读快照，再按
+    // refreshAfterStartupCache() 补一次网络刷新。刷新期间预取让位，避免启动瞬间两路请求。
     void controller.loadInitial().then((): void => {
       if (this.repository?.refreshAfterStartupCache?.() ?? false) {
         void controller.refresh(true).then((): void => {

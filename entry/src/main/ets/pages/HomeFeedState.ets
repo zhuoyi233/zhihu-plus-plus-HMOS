@@ -76,6 +76,8 @@ export class HomeFeedController {
   private remoteFilterPending: boolean = false;
   private remoteFilterRunning: boolean = false;
   private initialItemTarget: number = 1;
+  /** 冷启动预热快照已预填首屏：loadInitial() 仍需消费启动状态并决定是否静默刷新。 */
+  private startupSeeded: boolean = false;
 
   /** 首次加载和刷新在发布 READY 前补足首屏，窗口测量可在首个请求期间更新目标。 */
   setInitialItemTarget(count: number): void {
@@ -171,10 +173,33 @@ export class HomeFeedController {
   }
 
   loadInitial(): Promise<void> {
-    if (!this.active || this.phase !== HomeFeedPhase.IDLE) {
+    if (!this.active) {
+      return Promise.resolve();
+    }
+    if (this.startupSeeded) {
+      this.startupSeeded = false;
+      return this.refreshSeededStartup();
+    }
+    if (this.phase !== HomeFeedPhase.IDLE) {
       return Promise.resolve();
     }
     return this.loadFirstPage(false);
+  }
+
+  /** 预热快照已直出首屏：消费启动快照状态，按「启动时自动刷新首页」静默补一次网络刷新。 */
+  private async refreshSeededStartup(): Promise<void> {
+    const generation = this.generation;
+    let refreshAllowed = false;
+    try {
+      refreshAllowed = await this.repository.consumeStartupSeed?.() ?? false;
+    } catch (_error) {
+      refreshAllowed = false;
+    }
+    if (!refreshAllowed || !this.active || generation !== this.generation) {
+      return;
+    }
+    // 后台刷新：保留当前快照条目直至网络页返回，不显示下拉指示器。
+    await this.loadFirstPage(true, true);
   }
 
   /** background=true：启动快照渲染后的静默刷新，不显示下拉指示器。 */
@@ -195,6 +220,7 @@ export class HomeFeedController {
     }
     this.items = items.slice();
     this.phase = this.items.length > 0 ? HomeFeedPhase.READY : HomeFeedPhase.EMPTY;
+    this.startupSeeded = this.items.length > 0;
     this.refreshing = false;
     this.emit();
   }

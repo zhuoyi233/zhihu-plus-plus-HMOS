@@ -168,6 +168,28 @@ export class DefaultFeedRepository implements FeedRepository {
     return this.startupCacheHit && this.startupAutoRefresh;
   }
 
+  /**
+   * 页面已用预热快照预填首屏：消费启动快照状态，返回是否应静默网络刷新一次。
+   * 先把 startupLoadPending 置 false 再等偏好，保证期间的手动刷新也不会再读回磁盘快照。
+   */
+  async consumeStartupSeed(): Promise<boolean> {
+    if (!this.startupLoadPending || this.skipStartupCache) {
+      return false;
+    }
+    this.startupLoadPending = false;
+    this.startupCacheHit = false;
+    try {
+      const preferences = this.recommendationPreferences === undefined
+        ? legacyRecommendationPreferences()
+        : await this.recommendationPreferences.loadRecommendationFilterPreferences();
+      this.startupAutoRefresh = preferences.autoRefreshHomeOnStartup;
+      return preferences.autoRefreshHomeOnStartup;
+    } catch (_error) {
+      // 偏好读取失败不阻断预填首屏；用户仍可手动下拉刷新获取网络内容。
+      return false;
+    }
+  }
+
   cancel(): void {
     this.generation += 1;
     this.httpClient.cancel();

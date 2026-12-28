@@ -61,6 +61,15 @@ class MemoryHomeFeedCache implements HomeFeedStartupCacheGateway {
   }
 }
 
+class RejectingRecommendationPreferences implements RecommendationFilterPreferencesGateway {
+  async loadRecommendationFilterPreferences(): Promise<RecommendationFilterPreferences> {
+    throw new Error('preferences unavailable');
+  }
+
+  async saveRecommendationFilterPreferences(_value: RecommendationFilterPreferences): Promise<void> {
+  }
+}
+
 class CachedFeedRemoteReads implements RemoteReadGateway {
   async claimSync(_account: string, _now: number): Promise<boolean> { return false; }
   async watermark(_account: string): Promise<number> { return 0; }
@@ -368,6 +377,77 @@ export default function homeFeedRepositoryTest(): void {
 
       expect(page.items[0].target.title).assertEqual('第一�?');
       expect(page.cursor.isEnd).assertTrue();
+      expect(factory.requests.length).assertEqual(0);
+    });
+
+    it('consumesSeededStartupAndRefreshesFromNetworkWhenEnabled', 0, async () => {
+      const freshBody = '{"data":[{"id":"fresh-feed","target":{"type":"article",' +
+        '"id":"fresh-article","title":"刷新结果"}}],"paging":{"is_end":true}}';
+      const factory = new SequenceFeedTransportFactory([{ statusCode: 200, body: freshBody }]);
+      const preferences = new FixedRecommendationPreferences();
+      preferences.value.recommendationMode = RecommendationMode.WEB;
+      preferences.value.loginForRecommendation = false;
+      preferences.value.autoRefreshHomeOnStartup = true;
+      const cache = new MemoryHomeFeedCache();
+      cache.web = FIRST_PAGE;
+      const repository = new DefaultFeedRepository(new ZhihuHttpClient(undefined, factory), undefined,
+        preferences, cache);
+
+      expect(await repository.consumeStartupSeed()).assertTrue();
+      // 已消费启动种子：页面不再走旧的 refreshAfterStartupCache 补刷，避免刷新两次。
+      expect(repository.refreshAfterStartupCache()).assertFalse();
+      expect(await repository.consumeStartupSeed()).assertFalse();
+      expect(factory.requests.length).assertEqual(0);
+
+      const page = await repository.loadHomePage();
+      expect(factory.requests.length).assertEqual(1);
+      expect(factory.requests[0].url).assertEqual(HOME_FEED_URL);
+      expect(page.items[0].target.id).assertEqual('fresh-article');
+      expect(cache.web).assertEqual(freshBody);
+    });
+
+    it('skipsSeededRefreshWhenDisabledAndStillLoadsNetworkOnManualRefresh', 0, async () => {
+      const freshBody = '{"data":[{"id":"fresh-feed","target":{"type":"article",' +
+        '"id":"fresh-article","title":"刷新结果"}}],"paging":{"is_end":true}}';
+      const factory = new SequenceFeedTransportFactory([{ statusCode: 200, body: freshBody }]);
+      const preferences = new FixedRecommendationPreferences();
+      preferences.value.recommendationMode = RecommendationMode.WEB;
+      preferences.value.loginForRecommendation = false;
+      preferences.value.autoRefreshHomeOnStartup = false;
+      const cache = new MemoryHomeFeedCache();
+      cache.web = FIRST_PAGE;
+      const repository = new DefaultFeedRepository(new ZhihuHttpClient(undefined, factory), undefined,
+        preferences, cache);
+
+      expect(await repository.consumeStartupSeed()).assertFalse();
+      expect(repository.refreshAfterStartupCache()).assertFalse();
+      expect(factory.requests.length).assertEqual(0);
+
+      // 手动刷新不能又读回磁盘快照。
+      const page = await repository.loadHomePage();
+      expect(factory.requests.length).assertEqual(1);
+      expect(page.items[0].target.id).assertEqual('fresh-article');
+    });
+
+    it('keepsSeededStartupConsumableWhenPreferencesFail', 0, async () => {
+      const freshBody = '{"data":[{"id":"fresh-feed","target":{"type":"article",' +
+        '"id":"fresh-article","title":"刷新结果"}}],"paging":{"is_end":true}}';
+      const factory = new SequenceFeedTransportFactory([{ statusCode: 200, body: freshBody }]);
+      const cache = new MemoryHomeFeedCache();
+      cache.web = FIRST_PAGE;
+      const repository = new DefaultFeedRepository(new ZhihuHttpClient(undefined, factory), undefined,
+        new RejectingRecommendationPreferences(), cache);
+
+      expect(await repository.consumeStartupSeed()).assertFalse();
+      expect(repository.refreshAfterStartupCache()).assertFalse();
+      let failed: boolean = false;
+      try {
+        await repository.loadHomePage();
+      } catch (_error) {
+        failed = true;
+      }
+      // 启动快照已消费：后续加载不会退回磁盘快照，而是走正常加载（此处偏好读取失败）。
+      expect(failed).assertTrue();
       expect(factory.requests.length).assertEqual(0);
     });
 
