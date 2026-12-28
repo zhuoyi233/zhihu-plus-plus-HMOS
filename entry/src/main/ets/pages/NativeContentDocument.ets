@@ -2,6 +2,7 @@ import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { http } from '@kit.NetworkKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { Want } from '@kit.AbilityKit';
+import { writeBufferToPickerUri, writeBufferToSandboxFile } from '../platform/ExportFileDelivery';
 import { getAbilityContext } from '../entryability/AbilityContextHolder';
 import {
   createSystemShareService
@@ -342,7 +343,7 @@ export struct ContentImagePreview {
       const buffer: ArrayBuffer = response.result as ArrayBuffer;
       const extension = previewImageExtension(this.url);
       tempPath = `${context.cacheDir}/preview-save-${Date.now()}.${extension}`;
-      this.writeBufferToFile(tempPath, buffer);
+      await writeBufferToSandboxFile(tempPath, buffer);
       this.showStatus('正在保存…');
       const config: photoAccessHelper.PhotoCreationConfig = {
         title: `zhihu_${Date.now()}`,
@@ -355,42 +356,23 @@ export struct ContentImagePreview {
         this.showStatus('');
         return;
       }
-      this.writeBufferToUri(uris[0], buffer);
+      await writeBufferToPickerUri(uris[0], buffer);
       this.showStatus('已保存到相册');
     } catch {
       this.showStatus('保存失败，请稍后重试');
     } finally {
       request?.destroy();
+      await this.removeTempFileBestEffort(tempPath);
       this.saveInFlight = false;
-      this.removeTempFileBestEffort(tempPath);
     }
   }
 
-  private writeBufferToFile(path: string, buffer: ArrayBuffer): void {
-    const file = fileIo.openSync(path,
-      fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
-    try {
-      fileIo.writeSync(file.fd, buffer);
-    } finally {
-      fileIo.closeSync(file);
-    }
-  }
-
-  private writeBufferToUri(uri: string, buffer: ArrayBuffer): void {
-    const file = fileIo.openSync(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
-    try {
-      fileIo.writeSync(file.fd, buffer);
-    } finally {
-      fileIo.closeSync(file);
-    }
-  }
-
-  private removeTempFileBestEffort(path: string): void {
+  private async removeTempFileBestEffort(path: string): Promise<void> {
     if (path.length === 0) {
       return;
     }
     try {
-      fileIo.unlinkSync(path);
+      await fileIo.unlink(path);
     } catch (_error) {
       // 清理失败不影响保存结果
     }
